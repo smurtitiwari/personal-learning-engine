@@ -6,7 +6,9 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/",
+    "backfill:chunks": "node server/scripts/backfill-chunks.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

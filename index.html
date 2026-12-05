@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Geist:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Press+Start+2P&family=Pixelify+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="./styles.css?v=42" />
+<link rel="stylesheet" href="./styles.css?v=43" />
 <link rel="stylesheet" href="./styles-mario.css?v=40" />
 </head>
 <body>
@@ -23,6 +23,7 @@
     <nav class="nav" aria-label="Primary">
       <a href="#learning" data-view="learning"><span class="nav-ico">📚</span> <span class="nav-label">Learning</span></a>
       <a href="#discover" data-view="discover"><span class="nav-ico">🗺</span> <span class="nav-label">Discover</span></a>
+      <a href="#history" data-view="history"><span class="nav-ico">✓</span> <span class="nav-label">History</span></a>
     </nav>
 
     <div class="rail-bottom">
@@ -194,8 +195,43 @@
         </div>
       </div>
 
+      <section class="continue-block" id="continueBlock" hidden aria-labelledby="continueHeading">
+        <p class="kicker" id="continueHeading">Continue learning</p>
+        <div class="res-grid" id="continueGrid"></div>
+      </section>
+
+      <p class="kicker library-kicker" id="toLearnHeading" hidden>To learn</p>
       <div class="res-grid" id="resourceGrid"></div>
       <p class="empty-note" id="emptyNote" hidden>Nothing here matches those filters.</p>
+      <p class="library-done-note" id="libraryDoneNote" hidden></p>
+    </section>
+
+    <!-- ============ HISTORY ============ -->
+    <section class="view" data-panel="history" hidden>
+      <header class="view-head">
+        <div>
+          <h1>History</h1>
+          <p class="lede">Everything you've finished watching or reading, newest first — with your notes, ready to revisit.</p>
+        </div>
+      </header>
+
+      <div class="learn-controls">
+        <div class="search">
+          <span aria-hidden="true">⌕</span>
+          <input id="historySearch" type="search" placeholder="Search titles and notes" aria-label="Search history" />
+        </div>
+        <div class="chips subtle" id="historyTypeChips" role="group" aria-label="Filter history by source">
+          <button class="chip on" data-history-type="all" aria-pressed="true">All</button>
+          <button class="chip" data-history-type="youtube" aria-pressed="false">Video</button>
+          <button class="chip" data-history-type="article" aria-pressed="false">Article</button>
+          <button class="chip" data-history-type="substack" aria-pressed="false">Newsletter</button>
+          <button class="chip" data-history-type="pdf" aria-pressed="false">PDF</button>
+        </div>
+      </div>
+
+      <div class="history-list" id="historyList" aria-live="polite"></div>
+      <p class="empty-note" id="historyEmpty" hidden>Nothing finished yet. Open something from Learning and tap <strong>Mark as done</strong> when you've finished it.</p>
+      <button class="history-more" id="historyMore" type="button" hidden>Load more</button>
     </section>
 
     <!-- ============ DISCOVER ============ -->
@@ -205,6 +241,7 @@
           <h1>Discover</h1>
           <p class="lede">What to learn next, and where you want to go.</p>
         </div>
+        <button class="personalize-btn" type="button" data-open-personalize>Personalize</button>
       </header>
 
       <!-- Sub-tab bar -->
@@ -387,6 +424,13 @@
       <p class="detail-summary" id="detailSummary"></p>
     </div>
 
+    <!-- 2b. Personal note — one free-text note per resource, autosaved -->
+    <div class="detail-note-block" id="detailNoteBlock" hidden>
+      <label class="detail-summary-label" for="detailNote">Your notes</label>
+      <textarea class="detail-note" id="detailNote" rows="4" maxlength="20000" placeholder="What stood out? What will you try? Notes are private and help Ask AI and recommendations."></textarea>
+      <p class="detail-note-status" id="detailNoteStatus" role="status" aria-live="polite"></p>
+    </div>
+
     <!-- 3. Topics / content tags -->
     <div class="detail-topics" id="detailTopics"></div>
 
@@ -404,6 +448,10 @@
 
     <!-- 6. Destructive action -->
     <button class="detail-delete-btn" id="detailDelete" hidden>Delete this resource</button>
+    <div class="detail-rec-actions" id="detailRecActions" hidden>
+      <button class="detail-rec-save" id="detailRecSave" type="button">Save to my library</button>
+      <button class="detail-delete-btn detail-rec-dismiss" id="detailRecDismiss" type="button">Not interested — show less like this</button>
+    </div>
 
     <!-- 7. Related in library -->
     <div id="detailRelatedWrap" hidden>
@@ -416,6 +464,7 @@
   <div class="detail-actions">
     <a class="detail-open-btn" id="detailOpen" href="#" target="_blank" rel="noopener noreferrer">Open source</a>
     <button class="detail-ask-btn" id="detailAskBtn">Ask AI about this</button>
+    <button class="detail-done-btn" id="detailDoneBtn" type="button" aria-pressed="false" hidden>Mark as done</button>
   </div>
 </dialog>
 
@@ -427,6 +476,7 @@
     <h2 id="welcomeHeading">Your first learning<br>session starts here.</h2>
     <p>Paste one video, article, newsletter, or PDF you want to study. We’ll turn it into a clear summary, topics, and a place to continue from.</p>
     <button class="btn-primary wide" data-welcome-add>Add your first resource</button>
+    <button class="welcome-secondary" data-welcome-personalize>Tell us what you want to learn first</button>
     <button class="welcome-secondary" data-welcome-dismiss>Look around first</button>
     <small>You're in control. Learning Engine describes activity in your library — not your expertise.</small>
   </div>
@@ -443,6 +493,122 @@
   </button>
   <p class="auth-error" id="authError" role="alert" hidden></p>
   <small>Your resources, goals, progress, and AI conversations are stored in your private account.</small>
+</dialog>
+
+<!-- ============ PERSONALIZE ============ -->
+<dialog class="sheet personalize-dialog" aria-labelledby="pzHeading">
+  <button class="sheet-close" aria-label="Close personalization">×</button>
+  <form class="pz" id="pzForm" novalidate>
+    <div class="pz-progress" aria-hidden="true"><span id="pzProgressBar"></span></div>
+    <p class="kicker" id="pzStepLabel">Step 1 of 5</p>
+    <h2 id="pzHeading" class="sm">Personalize your learning</h2>
+
+    <!-- 1. About you -->
+    <section class="pz-step" data-pz-step="1">
+      <div class="setting-group">
+        <label class="setting-label" for="pzIndustry">Your role or industry</label>
+        <input class="setting-input" id="pzIndustry" maxlength="140" placeholder="e.g. Product designer in fintech" autocomplete="organization-title" />
+      </div>
+      <fieldset class="setting-group">
+        <legend class="setting-label">How familiar are you with what you want to learn?</legend>
+        <div class="chips subtle pz-choice" data-pz-single="level">
+          <button type="button" class="chip" data-value="beginner">New to it</button>
+          <button type="button" class="chip" data-value="intermediate">Some experience</button>
+          <button type="button" class="chip" data-value="advanced">Advanced</button>
+        </div>
+      </fieldset>
+    </section>
+
+    <!-- 2. What to learn -->
+    <section class="pz-step" data-pz-step="2" hidden>
+      <div class="setting-group">
+        <label class="setting-label" for="pzIntent">What do you want to learn, and why?</label>
+        <textarea class="setting-input setting-textarea" id="pzIntent" maxlength="360" placeholder="e.g. Design and evaluate AI features for our banking app"></textarea>
+      </div>
+      <button type="button" class="pz-link" id="pzSuggestBtn">✦ Suggest topics from this</button>
+      <div class="setting-group">
+        <p class="setting-label">Topics to focus on</p>
+        <div class="chips subtle pz-topics" id="pzTopics"></div>
+        <div class="pz-inline">
+          <input class="setting-input" id="pzTopicInput" maxlength="60" placeholder="Add a topic" aria-label="Add a topic" />
+          <button type="button" class="pz-add" id="pzTopicAdd">Add</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. How you learn -->
+    <section class="pz-step" data-pz-step="3" hidden>
+      <fieldset class="setting-group">
+        <legend class="setting-label">What are you learning for?</legend>
+        <div class="chips subtle pz-choice" data-pz-single="outcome">
+          <button type="button" class="chip" data-value="job_skills">Skills for my current job</button>
+          <button type="button" class="chip" data-value="career_switch">Switching careers</button>
+          <button type="button" class="chip" data-value="build_project">Building something</button>
+          <button type="button" class="chip" data-value="curiosity">Curiosity</button>
+        </div>
+      </fieldset>
+      <fieldset class="setting-group">
+        <legend class="setting-label">Formats you enjoy</legend>
+        <div class="chips subtle pz-choice" data-pz-multi="formats">
+          <button type="button" class="chip" data-value="video">Videos</button>
+          <button type="button" class="chip" data-value="article">Articles &amp; blogs</button>
+          <button type="button" class="chip" data-value="newsletter">Newsletters</button>
+          <button type="button" class="chip" data-value="pdf">Papers &amp; PDFs</button>
+        </div>
+      </fieldset>
+      <fieldset class="setting-group">
+        <legend class="setting-label">Depth</legend>
+        <div class="chips subtle pz-choice" data-pz-single="depth">
+          <button type="button" class="chip" data-value="quick">Quick overviews</button>
+          <button type="button" class="chip" data-value="balanced">A mix</button>
+          <button type="button" class="chip" data-value="deep">Deep dives</button>
+        </div>
+      </fieldset>
+      <div class="setting-group">
+        <label class="setting-label" for="pzHours">Time you can spend each week</label>
+        <div class="setting-row">
+          <input class="setting-num" id="pzHours" type="number" min="0" max="40" step="1" value="5" />
+          <span class="setting-unit">hours / week</span>
+        </div>
+      </div>
+      <div class="setting-group">
+        <label class="setting-label" for="pzApps">Apps and tools you want to explore (optional)</label>
+        <input class="setting-input" id="pzApps" maxlength="280" placeholder="e.g. Figma, Cursor, Notion" />
+      </div>
+    </section>
+
+    <!-- 4. Examples & trends -->
+    <section class="pz-step" data-pz-step="4" hidden>
+      <p class="sheet-lede">Share a few things you loved and the trends you follow. They tune recommendations but stay out of your library.</p>
+      <div class="setting-group">
+        <label class="setting-label" for="pzSampleUrl">A blog post or video you found valuable</label>
+        <div class="pz-inline">
+          <input class="setting-input" id="pzSampleUrl" type="url" placeholder="Paste a link" />
+          <button type="button" class="pz-add" id="pzSampleAdd">Add</button>
+        </div>
+      </div>
+      <div class="setting-group">
+        <label class="setting-label" for="pzTrendInput">Industry trends to follow</label>
+        <div class="pz-inline">
+          <input class="setting-input" id="pzTrendInput" maxlength="2000" placeholder="A keyword (e.g. AI agents in banking) or a newsletter/site link" />
+          <button type="button" class="pz-add" id="pzTrendAdd">Add</button>
+        </div>
+      </div>
+      <p class="pz-error" id="pzSeedError" role="alert" hidden></p>
+      <ul class="pz-seeds" id="pzSeeds" aria-live="polite"></ul>
+    </section>
+
+    <!-- 5. Review -->
+    <section class="pz-step" data-pz-step="5" hidden>
+      <dl class="pz-review" id="pzReview"></dl>
+    </section>
+
+    <div class="pz-nav">
+      <button type="button" class="pz-back" id="pzBack">Back</button>
+      <button type="submit" class="btn-primary" id="pzNext">Next</button>
+    </div>
+    <p class="profile-save-status" id="pzStatus" role="status" aria-live="polite"></p>
+  </form>
 </dialog>
 
 <!-- ============ SETTINGS ============ -->
@@ -477,31 +643,13 @@
       </div>
     </div>
 
-    <form class="settings-section learning-profile-form" id="learningProfileForm">
+    <div class="settings-section">
       <div>
-        <p class="settings-section-title">Learning profile</p>
-        <p class="setting-hint">This helps tailor Discover, suggested goals, and the context AI uses when helping you.</p>
+        <p class="settings-section-title">Personalization</p>
+        <p class="setting-hint" id="personalizeSummary">Tell us what you want to learn so Discover and Ask AI fit you.</p>
       </div>
-      <div class="setting-group">
-        <label class="setting-label" for="profileIndustry">Industry or role</label>
-        <input class="setting-input" id="profileIndustry" name="industry" autocomplete="organization-title" placeholder="e.g. Product design in fintech" maxlength="140" />
-      </div>
-      <div class="setting-group">
-        <label class="setting-label" for="profileLearningIntent">What do you want to learn?</label>
-        <textarea class="setting-input setting-textarea" id="profileLearningIntent" name="learning_intent" placeholder="e.g. Build practical AI product skills for my next role" maxlength="360"></textarea>
-      </div>
-      <div class="setting-group">
-        <label class="setting-label" for="profileInterests">Topics and areas of interest</label>
-        <input class="setting-input" id="profileInterests" name="interests" placeholder="e.g. AI UX, evaluation, design systems" maxlength="280" />
-        <p class="setting-hint">Separate topics with commas.</p>
-      </div>
-      <div class="setting-group">
-        <label class="setting-label" for="profileApps">Apps and tools you want to explore</label>
-        <input class="setting-input" id="profileApps" name="apps" placeholder="e.g. Figma, Cursor, Notion" maxlength="280" />
-      </div>
-      <button class="profile-save" type="submit">Save learning profile</button>
-      <p class="profile-save-status" id="profileSaveStatus" role="status" aria-live="polite"></p>
-    </form>
+      <button class="profile-save" type="button" data-open-personalize>Edit personalization</button>
+    </div>
 
     <div class="settings-section">
       <p class="settings-section-title">Appearance</p>
@@ -531,6 +679,6 @@
 </dialog>
 
 <div class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-<script src="./app.js?v=16"></script>
+<script src="./app.js?v=17"></script>
 </body>
 </html>

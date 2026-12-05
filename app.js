@@ -3,6 +3,7 @@
    ========================================================= */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- data — populated from API ---------- */
 const RESOURCES = []; // filled by loadResources() on boot
@@ -117,7 +118,7 @@ function card(r, { rec = false } = {}){
   if (r.status === 'failed') return failedCard(r, idx);
   const hue = hueFor(r.topics, r.type);
   const hueL = hueLightFor(r.topics, r.type);
-  const cls = ['res-card', `rc-${r.type}`, rec ? 'res-card--rec' : ''].filter(Boolean).join(' ');
+  const cls = ['res-card', `rc-${r.type}`, rec ? 'res-card--rec' : '', r.completed_at ? 'res-card--done' : ''].filter(Boolean).join(' ');
   const topic = (r.topics && r.topics[0]) || '';
   const recommendationReason = r.why || r.reason_detail ||
     (topic ? `It connects to your learning around ${topic}.` : 'It fits the learning direction you are building.');
@@ -138,16 +139,19 @@ function card(r, { rec = false } = {}){
     : `<div class="rc-media rc-media--pattern" data-pat="${idx % 3}" aria-hidden="true"></div>`;
 
   return `
-    <article class="${cls}" data-card="${idx}" data-type="${r.type}" data-topics="${(r.topics || []).join('|')}"
+    <article class="${cls}" data-card="${idx}" data-type="${r.type}" data-topics="${esc((r.topics || []).join('|'))}"
+             data-note="${esc((r.note || '').slice(0, 2000))}"
              role="button" tabindex="0" style="--h:${hue};--hl:${hueL}">
       ${media}
       <div class="rc-body">
-        <p class="rc-src">${r.by || ''}</p>
-        <h3 class="rc-title">${r.title}</h3>
+        <p class="rc-src">${esc(r.by || '')}</p>
+        <h3 class="rc-title">${esc(r.title)}</h3>
         ${rec ? `<p class="rc-why"><span class="rc-why-tag">AI match</span><strong>What:</strong> ${recommendationWhat}. <strong>Why:</strong> ${recommendationReason}</p>` : ''}
         <div class="rc-foot">
           ${topic ? `<span class="rc-chip">${topic}</span>` : ''}
           <span class="rc-chip rc-chip--type">${TYPE_LABEL[r.type]}</span>
+          ${r.completed_at ? '<span class="rc-chip rc-chip--done" title="Done">✓ Done</span>' : ''}
+          ${r.note ? '<span class="rc-chip rc-chip--note" title="Has your notes">✎ Note</span>' : ''}
           <button class="rc-ask" data-ask-card="${idx}" aria-label="Ask AI about this">Ask AI</button>
         </div>
       </div>
@@ -194,8 +198,13 @@ function apiToCard(r) {
     url: r.url || '',
     thumbnail: r.thumbnail || '',
     summary: r.summary || r.ai_summary || r.description || '',
-    covers: Array.isArray(r.ai_key_takeaways) ? r.ai_key_takeaways : [],
+    covers: Array.isArray(r.covers) ? r.covers : (Array.isArray(r.ai_key_takeaways) ? r.ai_key_takeaways : []),
     status: r.status,
+    progress: pct,
+    note: r.note || '',
+    completed_at: r.completed_at || null,
+    last_opened_at: r.last_opened_at || null,
+    time_spent_seconds: r.time_spent_seconds || 0,
   };
 }
 
@@ -208,9 +217,22 @@ async function loadResources() {
     RESOURCES.length = 0;
     const cards = data.map(apiToCard);
     RESOURCES.push(...cards);
-    grid.innerHTML = cards.length
-      ? cards.map((r) => card(r)).join('')
-      : '';
+    // Saved → In progress → Done. Done items live in History, not the active queue.
+    const active = cards.filter(r => !r.completed_at);
+    const inProgress = active
+      .filter(r => r.status === 'ready' && (r.last_opened_at || r.time_spent_seconds > 0))
+      .sort((a, b) => String(b.last_opened_at || '').localeCompare(String(a.last_opened_at || '')))
+      .slice(0, 3);
+    const inProgressIds = new Set(inProgress.map(r => r._id));
+    const toLearn = active.filter(r => !inProgressIds.has(r._id));
+    $('#continueGrid').innerHTML = inProgress.map((r) => card(r)).join('');
+    $('#continueBlock').hidden = inProgress.length === 0;
+    $('#toLearnHeading').hidden = inProgress.length === 0 || toLearn.length === 0;
+    grid.innerHTML = toLearn.map((r) => card(r)).join('');
+    const doneCount = cards.length - active.length;
+    const doneNote = $('#libraryDoneNote');
+    doneNote.hidden = doneCount === 0;
+    doneNote.innerHTML = doneCount ? `${doneCount} finished ${doneCount === 1 ? 'item is' : 'items are'} in <a href="#history">History</a>.` : '';
     if (cards.length === 0) {
       const emptyEl = $('#emptyNote');
       if (emptyEl) { emptyEl.textContent = 'Your library is empty — paste a link above to add your first resource.'; emptyEl.hidden = false; }
@@ -277,6 +299,8 @@ function recommendationThumbnail(r) {
 let _allRecs = [];
 let _allTrends = [];
 let _discoverTypeFilter = 'all';
+let _recsStale = false;
+let _userTrends = []; // set when consumption changes; Discover refetches on next visit
 
 async function loadDiscover() {
   // Show skeleton while loading
@@ -285,12 +309,14 @@ async function loadDiscover() {
     aiGrid.insertAdjacentHTML('beforebegin', '<div class="discover-skeleton" id="discoverSkeleton"><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div></div>');
   }
   try {
-    const [{ data: recs }, { data: trends }] = await Promise.all([
+    const [{ data: recs }, { data: trends }, seeds] = await Promise.all([
       apiFetch('/api/recommendations'),
       apiFetch('/api/trends'),
+      apiFetch('/api/profile/seeds').then(r => r.data).catch(() => []),
     ]);
     _allRecs = recs || [];
     _allTrends = trends || [];
+    _userTrends = (seeds || []).filter(sd => sd.kind === 'trend_keyword').map(sd => sd.label);
     $('#discoverSkeleton')?.remove();
     renderDiscover();
     if (_goalsLoaded) renderGoals(); // refresh goal cards with rec counts
@@ -328,7 +354,7 @@ function renderDiscover() {
     } else if (topTopics.length > 0) {
       summaryText = `You've been building depth in ${topTopics.slice(0,2).join(' and ')}. These extend that thinking into areas you haven't covered yet.`;
     } else {
-      summaryText = "Picked from a curated pool and scored against your interests, gaps, and what's trending in your field.";
+      summaryText = 'Ranked by what you finish, take notes on and ask about — and tuned by your personalization.';
     }
     aiSummary.textContent = summaryText;
     aiGrid.innerHTML = top6.map(r => card(r, { rec: true })).join('');
@@ -344,7 +370,9 @@ function renderDiscover() {
   const emergingLede = $('#emergingLede');
   const emerging = _allRecs.slice(6, 9).map(recToCard);
   if (emerging.length > 0 && emergingBlock && emergingGrid) {
-    if (emergingLede && _allTrends[0]) {
+    if (emergingLede && _userTrends.length) {
+      emergingLede.textContent = `Following ${_userTrends.slice(0, 2).join(' and ')} — trends you asked to keep up with.`;
+    } else if (emergingLede && _allTrends[0]) {
       emergingLede.textContent = `${_allTrends[0].topic} and ${_allTrends[1]?.topic || 'related areas'} are gaining weight in AI product circles — and both connect to what you already save.`;
     }
     emergingGrid.innerHTML = emerging.map(r => card(r, { rec: true })).join('');
@@ -477,6 +505,19 @@ function renderDetailDialog(obj) {
   const deleteBtn = $('#detailDelete');
   deleteBtn.hidden = !obj._id;
 
+  // Recommendation-only actions
+  const isRec = Boolean(obj._recId);
+  $('#detailRecActions').hidden = !isRec;
+  $('#detailRecSave').hidden = !isRec || !obj.url || /google\.com\/search|youtube\.com\/results/.test(obj.url);
+
+  // Notes + done toggle exist only for library items
+  _noteDirty = false;
+  clearTimeout(_noteTimer);
+  $('#detailNoteBlock').hidden = !obj._id;
+  $('#detailNote').value = obj.note || '';
+  $('#detailNoteStatus').textContent = obj.note_updated_at ? `Saved ${new Date(obj.note_updated_at).toLocaleDateString()}` : '';
+  renderDoneButton(obj);
+
   // Clear related (will be filled after API call)
   $('#detailRelatedWrap').hidden = true;
   $('#detailRelatedList').innerHTML = '';
@@ -503,6 +544,16 @@ async function openDetail(obj) {
   // Fetch full detail for related resources and fresher data
   try {
     const { data } = await apiFetch(`/api/resources/${obj._id}`);
+
+    if (_currentDetailResource !== obj) return;
+    obj.note = data.note || '';
+    obj.note_updated_at = data.note_updated_at || null;
+    obj.completed_at = data.completed_at || null;
+    if (!_noteDirty) {
+      $('#detailNote').value = obj.note;
+      $('#detailNoteStatus').textContent = obj.note_updated_at ? `Saved ${new Date(obj.note_updated_at).toLocaleDateString()}` : '';
+    }
+    renderDoneButton(obj);
 
     // Update summary — prefer ai_summary, fall back to description
     const freshSummary = data.summary || data.ai_summary || data.description || '';
@@ -575,7 +626,7 @@ document.addEventListener('click', async (e) => {
   if (askCard) {
     e.stopPropagation();
     const obj = CARD_INDEX[+askCard.dataset.askCard];
-    if (obj) openAsk(null, { title: obj.title, type: obj.type, by: obj.by, summary: obj.summary || '', url: obj.url });
+    if (obj) openAsk(null, askContextFor(obj));
     return;
   }
   const c = e.target.closest('[data-card]');
@@ -602,15 +653,224 @@ $('#detailDelete')?.addEventListener('click', async () => {
   }
 });
 
+/* ---------- Notes (one per resource, autosaved) ---------- */
+let _noteTimer = null;
+let _noteDirty = false;
+async function saveNote(obj = _currentDetailResource) {
+  if (!obj?._id || !_noteDirty) return;
+  clearTimeout(_noteTimer);
+  _noteDirty = false;
+  const value = $('#detailNote').value;
+  const status = $('#detailNoteStatus');
+  status.textContent = 'Saving…';
+  try {
+    const { data } = await apiFetch(`/api/resources/${obj._id}/note`, { method: 'PUT', body: JSON.stringify({ note: value }) });
+    obj.note = data.note;
+    obj.note_updated_at = data.note_updated_at;
+    const listed = RESOURCES.find(r => r._id === obj._id);
+    if (listed) listed.note = data.note;
+    if (_currentDetailResource === obj) status.textContent = data.note ? 'Saved' : 'Note cleared';
+  } catch (err) {
+    _noteDirty = true;
+    if (_currentDetailResource === obj) status.textContent = 'Could not save — will retry when you close';
+  }
+}
+$('#detailNote')?.addEventListener('input', () => {
+  _noteDirty = true;
+  $('#detailNoteStatus').textContent = 'Editing…';
+  clearTimeout(_noteTimer);
+  _noteTimer = setTimeout(() => saveNote(), 800);
+});
+$('#detailNote')?.addEventListener('blur', () => saveNote());
+
+/* ---------- Done / consumed ---------- */
+function renderDoneButton(obj) {
+  const btn = $('#detailDoneBtn');
+  if (!btn) return;
+  btn.hidden = !obj?._id || obj.status === 'processing' || obj.status === 'failed';
+  const done = Boolean(obj?.completed_at);
+  btn.textContent = done ? '✓ Done — mark as not done' : 'Mark as done';
+  btn.setAttribute('aria-pressed', String(done));
+  btn.classList.toggle('is-done', done);
+}
+
+async function setConsumed(obj, done, { quiet = false } = {}) {
+  if (!obj?._id) return;
+  try {
+    const { data } = await apiFetch(`/api/resources/${obj._id}/complete`, { method: done ? 'POST' : 'DELETE' });
+    obj.completed_at = data.completed_at || null;
+    if (_currentDetailResource === obj) renderDoneButton(obj);
+    if (!quiet) toast(done ? 'Moved to History' : 'Back in your Learning queue');
+    loadResources();
+    if (_historyLoaded) loadHistory({ reset: true });
+    _recsStale = true;
+  } catch (err) {
+    toast('Could not update — try again');
+  }
+}
+$('#detailDoneBtn')?.addEventListener('click', () => {
+  const obj = _currentDetailResource;
+  if (obj) setConsumed(obj, !obj.completed_at);
+});
+
+/* Content opens in another tab, so ask on return whether it was finished. */
+const RETURN_PROMPT_SECS = 180;
+let _externalOpen = null;
+function trackExternalOpen(obj) {
+  if (obj?._id && !obj.completed_at) _externalOpen = { obj, at: Date.now() };
+}
+$('#detailOpen')?.addEventListener('click', () => {
+  const obj = _currentDetailResource;
+  trackExternalOpen(obj);
+  if (obj?._recId) {
+    apiFetch('/api/activity', {
+      method: 'POST',
+      body: JSON.stringify({ event_type: 'rec_opened', metadata: { title: obj.title, topics: obj.topics || [], recommendation_id: obj._recId } }),
+    }).catch(() => {});
+  }
+});
+
+$('#detailRecDismiss')?.addEventListener('click', async () => {
+  const obj = _currentDetailResource;
+  if (!obj?._recId) return;
+  try {
+    await apiFetch(`/api/recommendations/${obj._recId}/dismiss`, { method: 'POST' });
+    _allRecs = _allRecs.filter(r => r.id !== obj._recId);
+    detailDialog.close();
+    renderDiscover();
+    toast('Got it — you’ll see less like this');
+  } catch { toast('Could not update — try again'); }
+});
+
+$('#detailRecSave')?.addEventListener('click', async () => {
+  const obj = _currentDetailResource;
+  if (!obj?.url) return;
+  const btn = $('#detailRecSave');
+  btn.disabled = true;
+  try {
+    const { duplicate } = await apiFetch('/api/resources', { method: 'POST', body: JSON.stringify({ url: obj.url }) });
+    toast(duplicate ? 'Already in your library' : 'Saved — summarizing it now');
+    loadResources();
+  } catch (err) {
+    toast('Could not save: ' + err.message);
+  } finally { btn.disabled = false; }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !_externalOpen) return;
+  const { obj, at } = _externalOpen;
+  _externalOpen = null;
+  const away = Math.floor((Date.now() - at) / 1000);
+  if (away < RETURN_PROMPT_SECS) return;
+  apiFetch('/api/activity', {
+    method: 'POST',
+    body: JSON.stringify({ resource_id: obj._id, event_type: 'progressed', duration_seconds: Math.min(away, 3 * 3600) }),
+  }).catch(() => {});
+  if (!obj.completed_at) {
+    toastAction(`Finished “${obj.title.length > 48 ? obj.title.slice(0, 48) + '…' : obj.title}”?`, 'Mark done', () => setConsumed(obj, true));
+  }
+});
+
+/* ---------- History (consumed items, grouped by day) ---------- */
+let _historyLoaded = false;
+let _historyType = 'all';
+let _historyNext = null;
+let _historyItems = [];
+let _historySearchT = null;
+
+function historyGroupLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return 'This week';
+  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+function fmtSpent(s) {
+  if (!s) return '';
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min spent` : `${Math.floor(m / 60)}h ${m % 60}m spent`;
+}
+
+function renderHistory() {
+  const list = $('#historyList');
+  $('#historyEmpty').hidden = _historyItems.length > 0;
+  $('#historyMore').hidden = !_historyNext;
+  let lastGroup = null;
+  list.innerHTML = _historyItems.map((r, i) => {
+    const c = r._card;
+    const group = historyGroupLabel(r.completed_at);
+    const head = group !== lastGroup ? `<h2 class="history-group">${esc(group)}</h2>` : '';
+    lastGroup = group;
+    const when = new Date(r.completed_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const meta = [TYPE_LABEL[c.type] || 'Resource', c.by, `Done ${when}`, fmtSpent(r.time_spent_seconds)].filter(Boolean).map(esc).join(' · ');
+    return `${head}
+      <article class="history-item">
+        <button class="history-main" data-history-open="${i}">
+          ${c.thumbnail ? `<span class="history-thumb" style="background-image:url('${esc(c.thumbnail)}')" aria-hidden="true"></span>` : `<span class="history-thumb history-thumb--empty" aria-hidden="true">${c.type === 'youtube' ? '▶' : '¶'}</span>`}
+          <span class="history-text">
+            <span class="history-title">${esc(c.title)}</span>
+            <span class="history-meta">${meta}</span>
+            ${r.note ? `<span class="history-note">✎ ${esc(r.note.slice(0, 180))}${r.note.length > 180 ? '…' : ''}</span>` : ''}
+          </span>
+        </button>
+        <div class="history-actions">
+          ${c.url ? `<a class="history-act" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Revisit</a>` : ''}
+          <button class="history-act" data-history-ask="${i}">Ask AI</button>
+          <button class="history-act" data-history-undo="${i}">Mark not done</button>
+        </div>
+      </article>`;
+  }).join('');
+}
+
+async function loadHistory({ reset = false } = {}) {
+  _historyLoaded = true;
+  const params = new URLSearchParams();
+  if (_historyType !== 'all') params.set('type', _historyType);
+  const q = $('#historySearch').value.trim();
+  if (q) params.set('q', q);
+  if (!reset && _historyNext) params.set('before', _historyNext);
+  try {
+    const { data, next_before } = await apiFetch(`/api/history?${params}`);
+    const items = data.map(r => ({ ...r, _card: { ...apiToCard({ ...r, status: 'ready' }), completed_at: r.completed_at } }));
+    _historyItems = reset ? items : [..._historyItems, ...items];
+    _historyNext = next_before;
+    renderHistory();
+  } catch (err) {
+    $('#historyList').innerHTML = '<p class="empty-note">Could not load history — try again.</p>';
+  }
+}
+
+$('#historySearch')?.addEventListener('input', () => {
+  clearTimeout(_historySearchT);
+  _historySearchT = setTimeout(() => loadHistory({ reset: true }), 250);
+});
+$$('[data-history-type]').forEach(chip => chip.addEventListener('click', () => {
+  $$('[data-history-type]').forEach(c => { c.classList.toggle('on', c === chip); c.setAttribute('aria-pressed', String(c === chip)); });
+  _historyType = chip.dataset.historyType;
+  loadHistory({ reset: true });
+}));
+$('#historyMore')?.addEventListener('click', () => loadHistory());
+$('#historyList')?.addEventListener('click', (e) => {
+  const open = e.target.closest('[data-history-open]');
+  if (open) { openDetail(_historyItems[+open.dataset.historyOpen]._card); return; }
+  const ask = e.target.closest('[data-history-ask]');
+  if (ask) { openAsk(null, askContextFor(_historyItems[+ask.dataset.historyAsk]._card)); return; }
+  const undo = e.target.closest('[data-history-undo]');
+  if (undo) setConsumed(_historyItems[+undo.dataset.historyUndo]._card, false);
+});
+
 /* ---------- filtering ---------- */
 let fType = 'all', fTopic = 'all';
 function applyFilters(){
   const q = $('#search').value.trim().toLowerCase();
   let shown = 0;
-  $$('.res-card', grid).forEach((c) => {
+  $$('.res-card', $('[data-panel="learning"]')).forEach((c) => {
     const okType = fType === 'all' || c.dataset.type === fType;
     const okTopic = fTopic === 'all' || c.dataset.topics.split('|').includes(fTopic);
-    const okText = !q || c.textContent.toLowerCase().includes(q);
+    const okText = !q || c.textContent.toLowerCase().includes(q) || (c.dataset.note || '').toLowerCase().includes(q);
     const on = okType && okTopic && okText;
     c.hidden = !on;
     if (on) shown++;
@@ -631,7 +891,7 @@ $$('[data-filter-set] .chip').forEach((chip) => chip.addEventListener('click', (
 }));
 
 /* ---------- view routing ---------- */
-const VIEWS = ['learning', 'discover', 'goals', 'goal'];
+const VIEWS = ['learning', 'discover', 'history', 'goals', 'goal'];
 let _discoverLoaded = false;
 let _goalsLoaded = false;
 function setView(name){
@@ -648,14 +908,16 @@ function setView(name){
     a.classList.toggle('active', active);
     if (active) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
   });
-  const titles = { learning: 'Learning — Learning Engine', discover: 'Discover — Learning Engine', goal: 'Goal — Learning Engine' };
+  const titles = { learning: 'Learning — Learning Engine', discover: 'Discover — Learning Engine', history: 'History — Learning Engine', goal: 'Goal — Learning Engine' };
   document.title = titles[name] || 'Learning Engine';
   if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
   window.scrollTo({ top: 0 });
   if (!document.querySelector('dialog[open]')) $('#main').focus({ preventScroll: true });
+  if (name === 'history') loadHistory({ reset: true });
   // Lazy-load Discover on first visit
-  if (name === 'discover' && !_discoverLoaded) {
+  if (name === 'discover' && (!_discoverLoaded || _recsStale)) {
     _discoverLoaded = true;
+    _recsStale = false;
     loadDiscover();
   }
 }
@@ -808,12 +1070,11 @@ async function openSettings() {
   }
   if (profileResult.status === 'fulfilled') {
     const { data: profile } = profileResult.value;
-    $('#profileIndustry').value = profile.industry || '';
-    $('#profileLearningIntent').value = profile.learning_intent || '';
-    $('#profileInterests').value = Array.isArray(profile.interests) ? profile.interests.join(', ') : '';
-    $('#profileApps').value = Array.isArray(profile.preferred_apps) ? profile.preferred_apps.join(', ') : '';
+    const topics = profile.learning_questionnaire?.topics?.length ? profile.learning_questionnaire.topics : (profile.interests || []);
+    $('#personalizeSummary').textContent = profile.learning_intent || topics.length
+      ? `Learning: ${[profile.learning_intent, topics.slice(0, 5).join(', ')].filter(Boolean).join(' — ')}`
+      : 'Tell us what you want to learn so Discover and Ask AI fit you.';
   }
-  $('#profileSaveStatus').textContent = '';
   settingsDialog.showModal();
 }
 
@@ -848,37 +1109,277 @@ function commaList(value, limit = 12) {
   return [...new Set(String(value || '').split(',').map(item => item.trim()).filter(Boolean))].slice(0, limit);
 }
 
-$('#learningProfileForm')?.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type="submit"]');
-  const status = $('#profileSaveStatus');
-  const payload = {
-    industry: $('#profileIndustry').value.trim(),
-    learning_intent: $('#profileLearningIntent').value.trim(),
-    interests: commaList($('#profileInterests').value),
-    preferred_apps: commaList($('#profileApps').value),
-  };
-  submit.disabled = true;
-  status.textContent = 'Saving…';
-  try {
-    await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify(payload) });
-    status.textContent = 'Saved. Future discovery and goals will use this profile.';
-    toast('Learning profile saved');
-  } catch {
-    status.textContent = 'Could not save your learning profile. Try again.';
-  } finally {
-    submit.disabled = false;
-  }
-});
-
 $('#settingsSignout')?.addEventListener('click', () => {
   apiFetch('/api/auth/signout', { method: 'POST' })
     .finally(() => { window.location.assign('/#learning'); });
 });
 
+/* ---------- Personalize (guided questionnaire + taste samples) ---------- */
+const pzDialog = $('.personalize-dialog');
+const PZ_STEPS = 5;
+const PZ_TITLES = ['About you', 'What you want to learn', 'How you like to learn', 'Examples & trends', 'Review'];
+const PZ_LABELS = {
+  level: { beginner: 'New to it', intermediate: 'Some experience', advanced: 'Advanced' },
+  outcome: { job_skills: 'Skills for my current job', career_switch: 'Switching careers', build_project: 'Building something', curiosity: 'Curiosity' },
+  depth: { quick: 'Quick overviews', balanced: 'A mix', deep: 'Deep dives' },
+  formats: { video: 'Videos', article: 'Articles & blogs', newsletter: 'Newsletters', pdf: 'Papers & PDFs' },
+};
+let _pz = null;
+
+function pzRenderChoices() {
+  $$('[data-pz-single]', pzDialog).forEach(group => {
+    const key = group.dataset.pzSingle;
+    $$('.chip', group).forEach(c => { const on = _pz[key] === c.dataset.value; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+  });
+  $$('[data-pz-multi]', pzDialog).forEach(group => {
+    const key = group.dataset.pzMulti;
+    $$('.chip', group).forEach(c => { const on = _pz[key].includes(c.dataset.value); c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+  });
+  $('#pzTopics').innerHTML = _pz.topicOptions.length
+    ? _pz.topicOptions.map(t => {
+        const on = _pz.topics.includes(t);
+        return `<button type="button" class="chip${on ? ' on' : ''}" data-pz-topic="${esc(t)}" aria-pressed="${on}">${esc(t)}</button>`;
+      }).join('')
+    : '<p class="setting-hint">Describe your goal above and tap “Suggest topics”, or add your own.</p>';
+}
+
+function pzRenderSeeds() {
+  const list = $('#pzSeeds');
+  const kindLabel = { blog: 'Article', video: 'Video', trend_source: 'Trend source', trend_keyword: 'Trend' };
+  list.innerHTML = _pz.seeds.map(sd => `
+    <li class="pz-seed${sd.status === 'failed' ? ' pz-seed--failed' : ''}">
+      <span class="pz-seed-kind">${esc(kindLabel[sd.kind] || sd.kind)}</span>
+      <span class="pz-seed-body">
+        <span class="pz-seed-label">${esc(sd.label)}</span>
+        ${sd.status === 'processing' ? '<span class="pz-seed-topics">Analyzing…</span>'
+          : sd.status === 'failed' ? '<span class="pz-seed-topics">Couldn’t read this link — it will still be used as a hint.</span>'
+          : sd.kind !== 'trend_keyword' && sd.topics.length ? `<span class="pz-seed-topics">${sd.topics.map(esc).join(' · ')}</span>` : ''}
+      </span>
+      ${sd.id ? `<button type="button" class="pz-seed-remove" data-pz-seed-remove="${esc(sd.id)}" aria-label="Remove ${esc(sd.label)}">×</button>` : ''}
+    </li>`).join('');
+}
+
+function pzShowStep(n) {
+  _pz.step = n;
+  $$('.pz-step', pzDialog).forEach(sec => { sec.hidden = +sec.dataset.pzStep !== n; });
+  $('#pzStepLabel').textContent = `Step ${n} of ${PZ_STEPS} · ${PZ_TITLES[n - 1]}`;
+  $('#pzProgressBar').style.width = `${(n / PZ_STEPS) * 100}%`;
+  $('#pzBack').hidden = n === 1;
+  $('#pzNext').textContent = n === PZ_STEPS ? 'Save personalization' : 'Next';
+  $('#pzStatus').textContent = '';
+  if (n === PZ_STEPS) pzRenderReview();
+  const first = $(`.pz-step[data-pz-step="${n}"] input, .pz-step[data-pz-step="${n}"] textarea, .pz-step[data-pz-step="${n}"] button`, pzDialog);
+  setTimeout(() => first?.focus(), 40);
+}
+
+function pzRenderReview() {
+  const rows = [
+    ['Role', _pz.industry],
+    ['Level', PZ_LABELS.level[_pz.level]],
+    ['Goal', _pz.intent],
+    ['Topics', _pz.topics.join(', ')],
+    ['Learning for', PZ_LABELS.outcome[_pz.outcome]],
+    ['Formats', _pz.formats.map(f => PZ_LABELS.formats[f]).join(', ')],
+    ['Depth', PZ_LABELS.depth[_pz.depth]],
+    ['Time', `${_pz.hours} hours / week`],
+    ['Examples & trends', _pz.seeds.map(sd => sd.label).join(', ')],
+  ];
+  $('#pzReview').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v ? esc(v) : '<span class="pz-empty">Not set</span>'}</dd>`).join('');
+}
+
+function pzCollect() {
+  _pz.industry = $('#pzIndustry').value.trim();
+  _pz.intent = $('#pzIntent').value.trim();
+  _pz.hours = Math.max(0, Math.min(40, parseInt($('#pzHours').value, 10) || 0));
+  _pz.apps = commaList($('#pzApps').value);
+}
+
+async function openPersonalize() {
+  if (!pzDialog) return;
+  dismissWelcome();
+  _pz = { step: 1, level: null, outcome: null, depth: null, formats: [], topics: [], topicOptions: [], seeds: [], industry: '', intent: '', hours: 5, apps: [] };
+  const [profileRes, seedsRes, prefsRes] = await Promise.allSettled([
+    apiFetch('/api/profile'), apiFetch('/api/profile/seeds'), apiFetch('/api/preferences'),
+  ]);
+  if (profileRes.status === 'fulfilled') {
+    const p = profileRes.value.data;
+    const q = p.learning_questionnaire || {};
+    Object.assign(_pz, {
+      industry: p.industry || '', intent: p.learning_intent || '', apps: p.preferred_apps || [],
+      level: q.level || null, outcome: q.outcome || null, depth: q.depth || null,
+      formats: Array.isArray(q.formats) ? q.formats : [],
+      topics: Array.isArray(q.topics) && q.topics.length ? q.topics : (Array.isArray(p.interests) ? p.interests.slice(0, 8) : []),
+    });
+    _pz.topicOptions = [..._pz.topics];
+  }
+  if (seedsRes.status === 'fulfilled') _pz.seeds = seedsRes.value.data;
+  if (prefsRes.status === 'fulfilled') _pz.hours = Math.round((prefsRes.value.data.weekly_target_minutes ?? 300) / 60);
+  $('#pzIndustry').value = _pz.industry;
+  $('#pzIntent').value = _pz.intent;
+  $('#pzHours').value = _pz.hours;
+  $('#pzApps').value = _pz.apps.join(', ');
+  $('#pzSeedError').hidden = true;
+  pzRenderChoices();
+  pzRenderSeeds();
+  if (settingsDialog?.open) settingsDialog.close();
+  pzDialog.showModal();
+  pzShowStep(1);
+}
+
+async function pzAddSeed(payload, input) {
+  const err = $('#pzSeedError');
+  err.hidden = true;
+  const temp = { id: null, kind: payload.kind, label: payload.label || payload.url, topics: [], status: 'processing' };
+  _pz.seeds.unshift(temp);
+  pzRenderSeeds();
+  input.value = '';
+  try {
+    const { data } = await apiFetch('/api/profile/seeds', { method: 'POST', body: JSON.stringify(payload) });
+    _pz.seeds[_pz.seeds.indexOf(temp)] = data;
+    // Topics from samples become optional focus topics too.
+    for (const t of data.kind === 'trend_keyword' ? [] : data.topics) if (!_pz.topicOptions.includes(t)) _pz.topicOptions.push(t);
+  } catch (e) {
+    _pz.seeds = _pz.seeds.filter(x => x !== temp);
+    err.textContent = e.message || 'Could not add that';
+    err.hidden = false;
+  }
+  pzRenderSeeds();
+  pzRenderChoices();
+}
+
+$$('[data-open-personalize], [data-welcome-personalize]').forEach(b => b.addEventListener('click', openPersonalize));
+
+pzDialog?.addEventListener('click', (e) => {
+  const single = e.target.closest('[data-pz-single] .chip');
+  if (single) { const key = single.parentElement.dataset.pzSingle; _pz[key] = _pz[key] === single.dataset.value ? null : single.dataset.value; pzRenderChoices(); return; }
+  const multi = e.target.closest('[data-pz-multi] .chip');
+  if (multi) {
+    const key = multi.parentElement.dataset.pzMulti, v = multi.dataset.value;
+    _pz[key] = _pz[key].includes(v) ? _pz[key].filter(x => x !== v) : [..._pz[key], v];
+    pzRenderChoices(); return;
+  }
+  const topic = e.target.closest('[data-pz-topic]');
+  if (topic) {
+    const t = topic.dataset.pzTopic;
+    _pz.topics = _pz.topics.includes(t) ? _pz.topics.filter(x => x !== t) : [..._pz.topics, t].slice(0, 15);
+    pzRenderChoices(); return;
+  }
+  const remove = e.target.closest('[data-pz-seed-remove]');
+  if (remove) {
+    const id = remove.dataset.pzSeedRemove;
+    apiFetch(`/api/profile/seeds/${id}`, { method: 'DELETE' })
+      .then(() => { _pz.seeds = _pz.seeds.filter(x => x.id !== id); pzRenderSeeds(); })
+      .catch(() => toast('Could not remove — try again'));
+  }
+});
+
+$('#pzSuggestBtn')?.addEventListener('click', async () => {
+  pzCollect();
+  const btn = $('#pzSuggestBtn');
+  if (!_pz.intent) { $('#pzIntent').focus(); return; }
+  btn.disabled = true; btn.textContent = 'Thinking…';
+  try {
+    const { data } = await apiFetch('/api/profile/suggest-topics', {
+      method: 'POST', body: JSON.stringify({ learning_intent: _pz.intent, industry: _pz.industry, level: _pz.level }),
+    });
+    for (const t of data.topics) if (!_pz.topicOptions.includes(t)) _pz.topicOptions.push(t);
+    _pz.topics = [...new Set([..._pz.topics, ...data.topics])].slice(0, 15);
+    pzRenderChoices();
+  } catch { toast('Could not suggest topics right now'); }
+  btn.disabled = false; btn.textContent = '✦ Suggest topics from this';
+});
+
+function pzAddTopic() {
+  const input = $('#pzTopicInput');
+  const t = input.value.trim().slice(0, 60);
+  if (!t) return;
+  if (!_pz.topicOptions.includes(t)) _pz.topicOptions.push(t);
+  if (!_pz.topics.includes(t)) _pz.topics.push(t);
+  input.value = '';
+  pzRenderChoices();
+}
+$('#pzTopicAdd')?.addEventListener('click', pzAddTopic);
+$('#pzTopicInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pzAddTopic(); } });
+
+function pzAddSample() {
+  const input = $('#pzSampleUrl');
+  const url = input.value.trim();
+  if (!url) return;
+  const kind = /youtube\.com|youtu\.be|vimeo\.com/i.test(url) ? 'video' : 'blog';
+  pzAddSeed({ kind, url }, input);
+}
+function pzAddTrend() {
+  const input = $('#pzTrendInput');
+  const v = input.value.trim();
+  if (!v) return;
+  pzAddSeed(/^https?:\/\//i.test(v) ? { kind: 'trend_source', url: v } : { kind: 'trend_keyword', label: v }, input);
+}
+$('#pzSampleAdd')?.addEventListener('click', pzAddSample);
+$('#pzTrendAdd')?.addEventListener('click', pzAddTrend);
+$('#pzSampleUrl')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pzAddSample(); } });
+$('#pzTrendInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pzAddTrend(); } });
+
+$('#pzBack')?.addEventListener('click', () => { pzCollect(); pzShowStep(Math.max(1, _pz.step - 1)); });
+
+$('#pzForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  pzCollect();
+  if (_pz.step < PZ_STEPS) { pzShowStep(_pz.step + 1); return; }
+  const btn = $('#pzNext');
+  const status = $('#pzStatus');
+  btn.disabled = true;
+  status.textContent = 'Saving…';
+  try {
+    await Promise.all([
+      apiFetch('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          industry: _pz.industry,
+          learning_intent: _pz.intent,
+          interests: _pz.topics,
+          preferred_apps: _pz.apps,
+          learning_questionnaire: { level: _pz.level, outcome: _pz.outcome, formats: _pz.formats, depth: _pz.depth, topics: _pz.topics },
+        }),
+      }),
+      apiFetch('/api/preferences', { method: 'PATCH', body: JSON.stringify({ weekly_target_minutes: _pz.hours * 60 }) }),
+    ]);
+    _prefs = { ..._prefs, weekly_target_minutes: _pz.hours * 60 };
+    status.textContent = 'Saved. Refreshing your recommendations…';
+    // Recommendations follow the new profile right away rather than at the weekly refresh.
+    apiFetch('/api/recommendations/refresh', { method: 'POST', body: JSON.stringify({ force: true }) })
+      .then(({ data }) => { _allRecs = data || []; renderDiscover(); })
+      .catch(() => {});
+    pzDialog.close();
+    toast('Personalization saved — Discover is updating');
+  } catch (err) {
+    status.textContent = 'Could not save. Try again.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 /* ---------- toast ---------- */
 let toastT;
+function toastAction(msg, label, onAction) {
+  let n = $('.toast-action');
+  if (!n) {
+    n = document.createElement('div');
+    n.className = 'toast-action';
+    n.setAttribute('role', 'status');
+    n.setAttribute('aria-live', 'polite');
+    document.body.append(n);
+  }
+  n.innerHTML = `<span></span><button type="button" class="toast-action-btn"></button><button type="button" class="toast-action-close" aria-label="Dismiss">×</button>`;
+  n.querySelector('span').textContent = msg;
+  const btn = n.querySelector('.toast-action-btn');
+  btn.textContent = label;
+  const hide = () => n.classList.remove('show');
+  btn.addEventListener('click', () => { hide(); onAction(); });
+  n.querySelector('.toast-action-close').addEventListener('click', hide);
+  n.classList.add('show');
+  clearTimeout(n._t); n._t = setTimeout(hide, 15000);
+}
+
 function toast(msg){
   let n = $('.toast');
   if (!n) { n = document.createElement('div'); n.className = 'toast'; n.setAttribute('role', 'status'); n.setAttribute('aria-live', 'polite'); n.setAttribute('aria-atomic', 'true'); document.body.append(n); }
@@ -947,8 +1448,8 @@ function _renderConvList() {
     return `<button class="ask-conv-item" data-conv-id="${c.id}">
       <span class="ask-conv-dot${c.resource ? ' ask-conv-dot--res' : ''}"></span>
       <span class="ask-conv-body">
-        <span class="ask-conv-title">${c.title}</span>
-        <span class="ask-conv-preview">${preview}</span>
+        <span class="ask-conv-title">${esc(c.title)}</span>
+        <span class="ask-conv-preview">${esc(preview)}</span>
       </span>
       <span class="ask-conv-time">${_relTime(c.updatedAt)}</span>
     </button>`;
@@ -968,7 +1469,7 @@ function _openConv(id) {
   if (conv.resource) {
     resCard.innerHTML = `<div class="ask-res-badge">
       <span class="ask-res-type">${TYPE_LABEL[conv.resource.type] || 'Resource'}</span>
-      <span class="ask-res-title">${conv.resource.title}</span>
+      <span class="ask-res-title">${esc(conv.resource.title)}</span>
     </div>`;
     resCard.hidden = false;
   } else {
@@ -985,7 +1486,7 @@ function _renderChat(conv) {
   conv.messages.forEach(msg => {
     const el = document.createElement('div');
     el.className = `bubble ${msg.role === 'user' ? 'q' : 'a'}`;
-    if (msg.role === 'assistant') { el.innerHTML = msg.content.replace(/\n/g, '<br>'); }
+    if (msg.role === 'assistant') { el.innerHTML = renderAnswer(msg.content); }
     else { el.textContent = msg.content; }
     thread.append(el);
   });
@@ -994,17 +1495,42 @@ function _renderChat(conv) {
     suggests.hidden = conv.messages.length > 0;
     if (conv.messages.length === 0 && conv.resource) {
       const qs = _resourceSuggests(conv.resource.type);
-      suggests.innerHTML = qs.map(q => `<button data-ask-q="${q}">${q}</button>`).join('');
+      suggests.innerHTML = qs.map(q => `<button data-ask-q="${esc(q)}">${esc(q)}</button>`).join('');
     }
   }
   thread.scrollTop = thread.scrollHeight;
 }
 
 function _resourceSuggests(type) {
-  if (type === 'youtube') return ['What are the key takeaways?', 'How does this connect to my goals?', 'What should I watch next?'];
-  if (type === 'pdf') return ['Summarise the main arguments', 'How does this relate to my library?', 'What should I read next?'];
-  if (type === 'substack') return ['What are the key insights?', 'How does this connect to my field?', 'What should I explore next?'];
-  return ['What are the key insights?', 'How does this connect to my goals?', 'What should I read next?'];
+  if (type === 'youtube') return ['Walk me through the main points with timestamps', 'Explain the hardest idea simply', 'Quiz me on this video'];
+  if (type === 'pdf') return ['Summarise the main arguments', 'Explain the hardest idea simply', 'Quiz me on this document'];
+  return ['What is the core argument?', 'Explain the hardest idea simply', 'How could I apply this at work?'];
+}
+
+/** Minimal, safe Markdown for AI answers: escape first, then bold, code, lists, paragraphs. */
+function renderAnswer(text) {
+  const inline = (t) => esc(t)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const out = [];
+  let list = null;
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trimEnd();
+    const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      const tag = bullet ? 'ul' : 'ol';
+      if (!list || list.tag !== tag) { if (list) out.push(`</${list.tag}>`); list = { tag }; out.push(`<${tag}>`); }
+      out.push(`<li>${inline((bullet || numbered)[1])}</li>`);
+      continue;
+    }
+    if (list) { out.push(`</${list.tag}>`); list = null; }
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) out.push(`<p><strong>${inline(heading[1])}</strong></p>`);
+    else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  if (list) out.push(`</${list.tag}>`);
+  return out.join('');
 }
 
 function _setPanelOpen(open) {
@@ -1017,10 +1543,23 @@ function _setPanelOpen(open) {
 }
 _setPanelOpen(false);
 
+/** The resource context Ask AI needs: the id lets the server load the full text, note and transcript. */
+function askContextFor(obj) {
+  return {
+    id: obj._id || null,
+    title: obj.title,
+    type: obj.type,
+    by: obj.by,
+    summary: obj.summary || obj.ai_summary || '',
+    url: obj.url,
+  };
+}
+
 function openAsk(q, resource) {
   _setPanelOpen(true);
   if (resource) {
-    let conv = _conversations.find(c => c.resource?.title === resource.title);
+    let conv = _conversations.find(c => (resource.id && c.resource?.id === resource.id) || c.resource?.title === resource.title);
+    if (conv && resource.id && !conv.resource?.id) _updateConv(conv.id, { resource });
     if (!conv) conv = _createConv(resource);
     _openConv(conv.id);
     if (q) askSend(q);
@@ -1080,7 +1619,7 @@ async function askSend(q) {
     const { data } = await apiFetch('/api/ask', { method: 'POST', body: JSON.stringify(body) });
     const answer = data.answer || 'No answer.';
     ae.classList.remove('ask-loading');
-    ae.innerHTML = answer.replace(/\n/g, '<br>');
+    ae.innerHTML = renderAnswer(answer);
     conv.messages.push({ role: 'assistant', content: answer });
     // Persist the server-side conversation UUID so future turns attach to it
     if (data.conversation_id && !conv.serverConvId) {
@@ -1152,13 +1691,7 @@ $('#detailAskBtn')?.addEventListener('click', () => {
   const obj = _currentDetailResource;
   if (!obj) return;
   detailDialog.close();
-  openAsk(null, {
-    title: obj.title,
-    type: obj.type,
-    by: obj.by,
-    summary: obj.summary || obj.ai_summary || '',
-    url: obj.url,
-  });
+  openAsk(null, askContextFor(obj));
 });
 
 // Initialize conv list on boot
@@ -1646,6 +2179,7 @@ $$('dialog.sheet').forEach((d) => d.addEventListener('click', (e) => { if (e.tar
 
 // Flush session timer when the detail dialog closes, then refresh analytics
 detailDialog.addEventListener('close', () => {
+  saveNote();
   flushSessionTime().then(() => loadAnalytics());
 });
 
