@@ -1110,6 +1110,8 @@ function commaList(value, limit = 12) {
 }
 
 $('#settingsSignout')?.addEventListener('click', () => {
+  // Chats belong to the account; don't leave them for the next person on this browser.
+  try { localStorage.removeItem(CONV_KEY); } catch {}
   apiFetch('/api/auth/signout', { method: 'POST' })
     .finally(() => { window.location.assign('/#learning'); });
 });
@@ -1416,7 +1418,70 @@ function _updateConv(id, patch) {
   const i = _conversations.findIndex(c => c.id === id);
   if (i >= 0) { _conversations[i] = { ..._conversations[i], ...patch, updatedAt: Date.now() }; _saveConvs(); }
 }
-function _deleteConv(id) { _conversations = _conversations.filter(c => c.id !== id); _saveConvs(); }
+function _deleteConv(id) {
+  const conv = _getConv(id);
+  _conversations = _conversations.filter(c => c.id !== id);
+  _saveConvs();
+  if (conv?.serverConvId) {
+    apiFetch(`/api/ask/conversations/${encodeURIComponent(conv.serverConvId)}`, { method: 'DELETE' })
+      .catch(err => { if (!/not found/i.test(err.message)) toast('Could not delete this chat on your other devices'); });
+  }
+}
+
+/* Chats are stored on the server; this browser keeps a copy for speed and offline.
+   Merge the server list in: add chats started elsewhere, drop ones deleted elsewhere. */
+let _convSync = null;
+function syncConversations() {
+  if (_convSync) return _convSync;
+  _convSync = (async () => {
+    const { data, limit } = await apiFetch('/api/ask/conversations');
+    const server = data || [];
+    const byServerId = new Map(server.map(c => [c.id, c]));
+    const full = server.length < (limit || Infinity);
+    const oldest = server.length ? Date.parse(server[server.length - 1].updated_at) : 0;
+
+    // Drop local copies the server no longer has (deleted on another device or
+    // another account's chats left in this browser). Only trust absence when the
+    // list is complete or the chat is newer than the oldest one returned.
+    _conversations = _conversations.filter(c =>
+      !c.serverConvId || byServerId.has(c.serverConvId) || (!full && c.updatedAt < oldest));
+
+    for (const sc of server) {
+      const updatedAt = Date.parse(sc.updated_at) || Date.now();
+      const local = _conversations.find(c => c.serverConvId === sc.id);
+      if (local) {
+        if (local.id === _activeConvId) continue; // open right now; this browser has the latest turns
+        // Newer on the server: another device added turns, so reload on open.
+        if (updatedAt > local.updatedAt + 1000) Object.assign(local, { updatedAt, needsLoad: true, preview: sc.preview });
+        if (!local.resource && sc.resource) local.resource = sc.resource;
+        continue;
+      }
+      const title = sc.resource?.title || sc.title || 'Chat';
+      _conversations.push({
+        id: 's_' + sc.id,
+        serverConvId: sc.id,
+        title: title.length > 38 ? title.slice(0, 38) + '\u2026' : title,
+        resource: sc.resource || null,
+        messages: [],
+        preview: sc.preview,
+        needsLoad: true,
+        updatedAt,
+      });
+    }
+    _conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+    try { localStorage.setItem(CONV_KEY, JSON.stringify(_conversations.slice(0, 30))); } catch {}
+  })().finally(() => { _convSync = null; });
+  return _convSync;
+}
+
+async function _loadConvMessages(conv) {
+  const { data } = await apiFetch(`/api/ask/conversations/${encodeURIComponent(conv.serverConvId)}`);
+  conv.messages = (data.messages || []).map(m => ({ role: m.role, content: m.content }));
+  conv.needsLoad = false;
+  conv.preview = null;
+  if (!conv.resource && data.resource) conv.resource = data.resource;
+  _saveConvs();
+}
 
 function _relTime(ts) {
   const d = Date.now() - ts;
@@ -1431,6 +1496,9 @@ function _showListView() {
   $('#askListView').hidden = false;
   $('#askChatView').hidden = true;
   _renderConvList();
+  syncConversations()
+    .then(() => { if (!_activeConvId && !$('#askListView').hidden) _renderConvList(); })
+    .catch(err => console.warn('[ask] chat sync failed:', err.message));
 }
 
 function _renderConvList() {
@@ -1442,9 +1510,10 @@ function _renderConvList() {
   }
   el.innerHTML = _conversations.map(c => {
     const lastMsg = c.messages.length > 0 ? c.messages[c.messages.length - 1] : null;
-    const preview = lastMsg
-      ? lastMsg.content.slice(0, 52) + (lastMsg.content.length > 52 ? '\u2026' : '')
-      : 'No messages yet';
+    const text = c.needsLoad && c.preview ? c.preview : lastMsg?.content;
+    const preview = text
+      ? text.slice(0, 52) + (text.length > 52 ? '\u2026' : '')
+      : (c.serverConvId ? 'Saved chat' : 'No messages yet');
     return `<button class="ask-conv-item" data-conv-id="${c.id}">
       <span class="ask-conv-dot${c.resource ? ' ask-conv-dot--res' : ''}"></span>
       <span class="ask-conv-body">
@@ -1459,10 +1528,32 @@ function _renderConvList() {
   });
 }
 
-function _openConv(id) {
+async function _openConv(id) {
   _activeConvId = id;
   const conv = _getConv(id);
   if (!conv) return;
+  if (conv.needsLoad && conv.serverConvId) {
+    $('#askListView').hidden = true;
+    $('#askChatView').hidden = false;
+    $('#askResourceCard').hidden = true;
+    $('#askThread').innerHTML = '<div class="bubble a ask-loading">Loading chat…</div>';
+    try {
+      await _loadConvMessages(conv);
+    } catch (err) {
+      if (/not found/i.test(err.message)) {
+        _conversations = _conversations.filter(c => c.id !== id);
+        _saveConvs();
+        toast('That chat was deleted on another device');
+        if (_activeConvId === id) _showListView();
+        return;
+      }
+      if (!conv.messages.length) {
+        $('#askThread').innerHTML = '<div class="bubble a">Could not load this chat. Check your connection and try again.</div>';
+        return;
+      }
+    }
+    if (_activeConvId !== id) return;
+  }
   $('#askListView').hidden = true;
   $('#askChatView').hidden = false;
   const resCard = $('#askResourceCard');
@@ -1555,14 +1646,14 @@ function askContextFor(obj) {
   };
 }
 
-function openAsk(q, resource) {
+async function openAsk(q, resource) {
   _setPanelOpen(true);
   if (resource) {
     let conv = _conversations.find(c => (resource.id && c.resource?.id === resource.id) || c.resource?.title === resource.title);
     if (conv && resource.id && !conv.resource?.id) _updateConv(conv.id, { resource });
     if (!conv) conv = _createConv(resource);
-    _openConv(conv.id);
-    if (q) askSend(q);
+    await _openConv(conv.id);
+    if (q && _activeConvId === conv.id) askSend(q);
   } else if (q) {
     const conv = _createConv(null);
     _openConv(conv.id);
@@ -1583,6 +1674,8 @@ async function askSend(q) {
   }
   const conv = _getConv(_activeConvId);
   if (!conv) return;
+  // A chat synced from another device: fetch its turns before adding to it.
+  if (conv.needsLoad && conv.serverConvId) await _loadConvMessages(conv).catch(() => {});
   if (conv.messages.length === 0 && conv.title === 'New chat') {
     const t = q.length > 38 ? q.slice(0, 38) + '\u2026' : q;
     _updateConv(_activeConvId, { title: t });
@@ -2303,6 +2396,7 @@ async function boot() {
   loadResources();
   loadAnalytics();
   loadGoals();
+  syncConversations().then(() => { if (!_activeConvId) _renderConvList(); }).catch(() => {});
   if (new URLSearchParams(location.search).get('welcome') === '1') {
     history.replaceState(null, '', location.pathname + location.hash);
   }

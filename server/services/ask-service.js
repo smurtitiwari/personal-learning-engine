@@ -297,25 +297,39 @@ Type: ${fallbackResource.type}${fallbackResource.summary ? `\nSummary: ${fallbac
 
 // ── Conversation persistence ──────────────────────────────────
 
-async function getOrCreateConversation(userId, convId, firstUserMessage) {
+// True when the chat_conversations.resource_id migration has not been applied yet.
+export function isMissingResourceColumn(error) {
+  return /resource_id/.test(error?.message ?? '') && /column|schema cache/i.test(error?.message ?? '');
+}
+
+/**
+ * Returns { id, created }. A conversation id that no longer exists (deleted on
+ * another device) starts a fresh conversation instead of failing the insert.
+ */
+async function getOrCreateConversation(userId, convId, firstUserMessage, resourceId = null) {
   if (convId) {
-    await supabase
+    const { data: touched } = await supabase
       .from('chat_conversations')
       .update({ updated_at: new Date().toISOString() })
       .eq('id', convId)
-      .eq('user_id', userId);
-    return convId;
+      .eq('user_id', userId)
+      .select('id');
+    if (touched?.length) return { id: convId, created: false };
   }
 
   const title = firstUserMessage.slice(0, 80).trim() || 'New chat';
-  const { data: conv, error } = await supabase
-    .from('chat_conversations')
-    .insert({ user_id: userId, title })
-    .select('id')
-    .single();
+  const row = { user_id: userId, title };
+  if (resourceId) row.resource_id = resourceId;
+  let { data: conv, error } = await supabase.from('chat_conversations').insert(row).select('id').single();
+
+  // Before the migration runs, save the chat without its item scope.
+  if (error && resourceId && isMissingResourceColumn(error)) {
+    delete row.resource_id;
+    ({ data: conv, error } = await supabase.from('chat_conversations').insert(row).select('id').single());
+  }
 
   if (error || !conv) throw new Error(error?.message ?? 'Failed to create conversation');
-  return conv.id;
+  return { id: conv.id, created: true };
 }
 
 // ── Main export ───────────────────────────────────────────────
@@ -381,10 +395,11 @@ export async function askAI(userId, messages, conversationId = null, resource = 
   // Persist conversation (best-effort — don't fail the user response)
   let finalConvId = conversationId;
   try {
-    finalConvId = await getOrCreateConversation(userId, conversationId, query);
+    const conv = await getOrCreateConversation(userId, conversationId, query, current?.resource.id ?? null);
+    finalConvId = conv.id;
 
     // If new conversation, save all prior messages first
-    if (!conversationId && messages.length > 1) {
+    if (conv.created && messages.length > 1) {
       const priorMessages = messages.slice(0, -1);
       await supabase.from('chat_messages').insert(
         priorMessages.map(m => ({ conversation_id: finalConvId, role: m.role, content: m.content })),
