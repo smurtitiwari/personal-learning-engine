@@ -1184,8 +1184,8 @@ function _renderConvList() {
     return `<button class="ask-conv-item" data-conv-id="${c.id}">
       <span class="ask-conv-dot${c.resource ? ' ask-conv-dot--res' : ''}"></span>
       <span class="ask-conv-body">
-        <span class="ask-conv-title">${c.title}</span>
-        <span class="ask-conv-preview">${preview}</span>
+        <span class="ask-conv-title">${esc(c.title)}</span>
+        <span class="ask-conv-preview">${esc(preview)}</span>
       </span>
       <span class="ask-conv-time">${_relTime(c.updatedAt)}</span>
     </button>`;
@@ -1205,7 +1205,7 @@ function _openConv(id) {
   if (conv.resource) {
     resCard.innerHTML = `<div class="ask-res-badge">
       <span class="ask-res-type">${TYPE_LABEL[conv.resource.type] || 'Resource'}</span>
-      <span class="ask-res-title">${conv.resource.title}</span>
+      <span class="ask-res-title">${esc(conv.resource.title)}</span>
     </div>`;
     resCard.hidden = false;
   } else {
@@ -1222,7 +1222,7 @@ function _renderChat(conv) {
   conv.messages.forEach(msg => {
     const el = document.createElement('div');
     el.className = `bubble ${msg.role === 'user' ? 'q' : 'a'}`;
-    if (msg.role === 'assistant') { el.innerHTML = msg.content.replace(/\n/g, '<br>'); }
+    if (msg.role === 'assistant') { el.innerHTML = renderAnswer(msg.content); }
     else { el.textContent = msg.content; }
     thread.append(el);
   });
@@ -1231,17 +1231,42 @@ function _renderChat(conv) {
     suggests.hidden = conv.messages.length > 0;
     if (conv.messages.length === 0 && conv.resource) {
       const qs = _resourceSuggests(conv.resource.type);
-      suggests.innerHTML = qs.map(q => `<button data-ask-q="${q}">${q}</button>`).join('');
+      suggests.innerHTML = qs.map(q => `<button data-ask-q="${esc(q)}">${esc(q)}</button>`).join('');
     }
   }
   thread.scrollTop = thread.scrollHeight;
 }
 
 function _resourceSuggests(type) {
-  if (type === 'youtube') return ['What are the key takeaways?', 'How does this connect to my goals?', 'What should I watch next?'];
-  if (type === 'pdf') return ['Summarise the main arguments', 'How does this relate to my library?', 'What should I read next?'];
-  if (type === 'substack') return ['What are the key insights?', 'How does this connect to my field?', 'What should I explore next?'];
-  return ['What are the key insights?', 'How does this connect to my goals?', 'What should I read next?'];
+  if (type === 'youtube') return ['Walk me through the main points with timestamps', 'Explain the hardest idea simply', 'Quiz me on this video'];
+  if (type === 'pdf') return ['Summarise the main arguments', 'Explain the hardest idea simply', 'Quiz me on this document'];
+  return ['What is the core argument?', 'Explain the hardest idea simply', 'How could I apply this at work?'];
+}
+
+/** Minimal, safe Markdown for AI answers: escape first, then bold, code, lists, paragraphs. */
+function renderAnswer(text) {
+  const inline = (t) => esc(t)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const out = [];
+  let list = null;
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trimEnd();
+    const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      const tag = bullet ? 'ul' : 'ol';
+      if (!list || list.tag !== tag) { if (list) out.push(`</${list.tag}>`); list = { tag }; out.push(`<${tag}>`); }
+      out.push(`<li>${inline((bullet || numbered)[1])}</li>`);
+      continue;
+    }
+    if (list) { out.push(`</${list.tag}>`); list = null; }
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) out.push(`<p><strong>${inline(heading[1])}</strong></p>`);
+    else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  if (list) out.push(`</${list.tag}>`);
+  return out.join('');
 }
 
 function _setPanelOpen(open) {
@@ -1330,7 +1355,7 @@ async function askSend(q) {
     const { data } = await apiFetch('/api/ask', { method: 'POST', body: JSON.stringify(body) });
     const answer = data.answer || 'No answer.';
     ae.classList.remove('ask-loading');
-    ae.innerHTML = answer.replace(/\n/g, '<br>');
+    ae.innerHTML = renderAnswer(answer);
     conv.messages.push({ role: 'assistant', content: answer });
     // Persist the server-side conversation UUID so future turns attach to it
     if (data.conversation_id && !conv.serverConvId) {

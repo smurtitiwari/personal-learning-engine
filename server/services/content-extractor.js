@@ -12,6 +12,15 @@ const require = createRequire(import.meta.url);
 // ── URL utilities ────────────────────────────────────────────
 
 /** Detect source type from URL */
+function decodeEntities(text) {
+  return text
+    .replace(/&amp;#39;|&#39;/g, "'")
+    .replace(/&amp;quot;|&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
 export function detectSourceType(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -91,10 +100,17 @@ async function extractYouTube(url) {
       const lines = await YoutubeTranscript.fetchTranscript(videoId, { lang: 'en' });
       if (lines && lines.length > 0) {
         result.transcript = lines.map(l => l.text).join(' ');
-        // Estimate duration from transcript offsets
+        // youtube-transcript reports offsets in ms for most videos but seconds for
+        // some caption formats; a final offset this large can only be milliseconds.
         const last = lines[lines.length - 1];
+        const toSeconds = (Number(last?.offset) || 0) > 50000 ? 1 / 1000 : 1;
+        result.transcript_segments = lines.map(l => ({
+          text: decodeEntities(String(l.text || '')),
+          start: Math.floor((Number(l.offset) || 0) * toSeconds),
+        }));
+        result.transcript = result.transcript_segments.map(l => l.text).join(' ');
         if (last?.offset && last?.duration) {
-          result.duration_seconds = Math.round((last.offset + last.duration) / 1000);
+          result.duration_seconds = Math.round((Number(last.offset) + Number(last.duration)) * toSeconds);
         }
       }
     } catch (e) {
@@ -228,7 +244,7 @@ async function extractArticle(url, hint = 'article') {
     bodyText = $('body').text().replace(/\s+/g, ' ').trim();
   }
 
-  result.content_text = bodyText.slice(0, 15000); // cap at 15k chars
+  result.content_text = bodyText.slice(0, 60000); // full text is kept for Ask AI passages
 
   // Estimate reading time (avg 200 wpm)
   const wordCount = result.content_text.split(/\s+/).length;
@@ -253,7 +269,7 @@ async function extractPDF(url) {
     const pdfParse = require('pdf-parse');
     const data = await pdfParse(buffer, { max: 30 }); // max 30 pages
 
-    result.content_text    = data.text?.slice(0, 15000) || '';
+    result.content_text    = data.text?.slice(0, 60000) || '';
     result.page_count      = data.numpages || undefined;
     result.reading_time_minutes = Math.max(1, Math.round((data.text?.split(/\s+/).length || 0) / 200));
 

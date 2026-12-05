@@ -1455,3 +1455,8 @@ body.dark .rc-ask:hover{color:#c8f1ff}
   .history-actions{padding-left:84px;flex-wrap:wrap}
   .history-thumb{width:64px;height:44px}
 }
+.bubble.a p{margin:0 0 .55em}
+.bubble.a p:last-child{margin-bottom:0}
+.bubble.a ul,.bubble.a ol{margin:.2em 0 .6em;padding-left:1.2em}
+.bubble.a li{margin:.15em 0}
+.bubble.a code{font:400 12px/1.4 var(--mono);background:var(--bg-2);padding:1px 4px;border-radius:4px}

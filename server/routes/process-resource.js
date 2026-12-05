@@ -12,6 +12,7 @@ import { Router } from 'express';
 import { supabase } from '../db/supabase.js';
 import { extractContent, detectSourceType, extractYouTubeId } from '../services/content-extractor.js';
 import { processWithAI } from '../services/ai-processor.js';
+import { buildChunks, saveChunks } from '../services/chunker.js';
 
 const router = Router();
 const MAX_SUMMARY_CHARS = 360;
@@ -105,7 +106,8 @@ router.post('/', async (req, res) => {
       reading_time_minutes: extracted.reading_time_minutes || null,
       ai_summary: aiResult?.ai_summary || buildFallbackSummary(extracted),
       ai_key_takeaways: aiResult?.ai_key_takeaways ?? [],
-      content_text: extracted.content_text?.slice(0, 10000) || null,
+      content_text: extracted.content_text?.slice(0, 60000) || null,
+      transcript: extracted.transcript?.slice(0, 200000) || null,
     };
 
     const { error: updateError } = await supabase
@@ -140,7 +142,19 @@ router.post('/', async (req, res) => {
       }
     }
 
-    console.log(`[process-resource] done ${resource_id} (${dbSourceType}) topics:${topics.length}`);
+    // Passages for Ask AI. Non-fatal: the resource is usable without them and
+    // Ask AI chunks lazily from the stored text if this step fails.
+    let chunkCount = 0;
+    try {
+      chunkCount = await saveChunks(resource.user_id, resource_id, buildChunks({
+        segments: extracted.transcript_segments,
+        text: extracted.transcript || extracted.content_text || '',
+      }));
+    } catch (chunkErr) {
+      console.warn('[process-resource] chunking failed:', chunkErr.message);
+    }
+
+    console.log(`[process-resource] done ${resource_id} (${dbSourceType}) topics:${topics.length} chunks:${chunkCount}`);
     return res.json({ ok: true, source_type: dbSourceType });
   } catch (err) {
     console.error('[process-resource] failed:', err.message);
