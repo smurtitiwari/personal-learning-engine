@@ -54,6 +54,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          resource_id: string | null
           title: string | null
           updated_at: string
           user_id: string
@@ -61,6 +62,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          resource_id?: string | null
           title?: string | null
           updated_at?: string
           user_id: string
@@ -68,11 +70,20 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          resource_id?: string | null
           title?: string | null
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "chat_conversations_resource_id_fkey"
+            columns: ["resource_id"]
+            isOneToOne: false
+            referencedRelation: "resources"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       chat_messages: {
         Row: {
