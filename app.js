@@ -75,20 +75,59 @@ const parseMins = (r) => {
   return 0;
 };
 
+/* ---------- Mascot: Pip, an original pixel hamster study buddy ---------- */
+const MASCOT_NAME = 'Pip';
+// Pip: an original pixel hamster in a plain sky-blue cap, round body, no costume.
+const MASCOT_PIXELS = [
+  '.....kkkkkk.....',
+  '...kkggggggkk...',
+  '..kggggggggggk..',
+  '.kkggggggggggkk.',
+  'krokGGGGGGGGkork',
+  '.kookkkkkkkkook.',
+  '.kooccccccccook.',
+  'kocweccccccwecok',
+  'koceecccccceecok',
+  'kopeeccnncceepok',
+  'kopccckcckcccpok',
+  '.kocccckkccccok.',
+  'koooccccccccoook',
+  'kooccccccccccook',
+  '.kkoccccccccokk.',
+  '..kooooooooook..',
+  '..kkkkkkkkkkkk..',
+  '...hh......hh...',
+];
+const MASCOT_COLORS = { k:'#4a2a14', o:'#f4a640', c:'#fff3dc', e:'#1c0e04', w:'#ffd23f', p:'#ffa3b5', n:'#e8657f', r:'#ffb8c6', h:'#ffb8c6', g:'#4b97dd', G:'#1b67ad', y:'#fff3dc', v:'#7b5cd6', b:'#ffd23f' };
+function mascotSVG(variant = 'full') {
+  const rows = variant === 'face' ? MASCOT_PIXELS.slice(0, 12) : MASCOT_PIXELS;
+  let rects = '';
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === '.') return;
+    rects += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${MASCOT_COLORS[ch]}"${ch === 'e' ? ' class="m-pupil"' : ''}/>`;
+  }));
+  return `<svg class="mascot-svg" viewBox="0 0 16 ${rows.length}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" focusable="false">${rects}</svg>`;
+}
+function hydrateMascots(root = document) {
+  $$('[data-mascot]', root).forEach(el => { if (!el.firstChild) el.innerHTML = mascotSVG(el.dataset.mascot); });
+  $$('[data-mascot-name]', root).forEach(el => { el.textContent = MASCOT_NAME; });
+}
+hydrateMascots();
+
 /* every card object gets registered so a card can open its detail */
 const CARD_INDEX = [];
 const registerCard = (obj) => { CARD_INDEX.push(obj); return CARD_INDEX.length - 1; };
 
 /* ---------- processing skeleton card ---------- */
-function processingCard(idx) {
+function processingCard(idx, r = {}) {
+  const host = hostOf(r.url);
   return `
     <article class="res-card res-card--processing" tabindex="-1" aria-hidden="true" data-card="${idx}"
              role="status" aria-label="Processing resource">
       <div class="rc-media rc-media--skel" aria-hidden="true"></div>
       <div class="rc-body">
-        <div class="rc-skel-line" style="width:55%;height:8px;margin-bottom:10px"></div>
-        <div class="rc-skel-line" style="width:90%;height:11px;margin-bottom:6px"></div>
-        <div class="rc-skel-line" style="width:72%;height:11px;margin-bottom:14px"></div>
+        ${host ? `<p class="rc-src">${esc(host)}</p>` : '<div class="rc-skel-line" style="width:55%;height:8px;margin-bottom:10px"></div>'}
+        ${r.url ? `<h3 class="rc-processing-title">${esc(displayTitle(r))}</h3>` : '<div class="rc-skel-line" style="width:90%;height:11px;margin-bottom:6px"></div><div class="rc-skel-line" style="width:72%;height:11px;margin-bottom:14px"></div>'}
         <p class="rc-processing-label">Processing resource…</p>
       </div>
     </article>`;
@@ -101,8 +140,8 @@ function failedCard(r, idx) {
              role="button" aria-label="Processing failed">
       <div class="rc-media rc-media--skel" aria-hidden="true"></div>
       <div class="rc-body">
-        <p class="rc-src">${r.url ? new URL(r.url).hostname.replace('www.', '') : 'Unknown source'}</p>
-        <h3 class="rc-title rc-title--failed">${r.title || r.url || 'Untitled'}</h3>
+        <p class="rc-src">${esc(hostOf(r.url) || 'Unknown source')}</p>
+        <h3 class="rc-title rc-title--failed">${esc(displayTitle(r))}</h3>
         <p class="rc-processing-label rc-processing-label--failed">Summary failed</p>
         <button class="rc-retry-btn" data-retry-id="${r._id || r.id}" aria-label="Retry processing">
           Retry
@@ -111,18 +150,40 @@ function failedCard(r, idx) {
     </article>`;
 }
 
+const PX_PENCIL = '<svg class="px-ico px-ico--sm" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M11 1h2v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1H1v-4h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V2h1zM2 12v2h2v-1H3v-1z"/></svg>';
+
+/* ---------- progress run: ten tiles toward a flag ---------- */
+function progressRun(r) {
+  const done = Boolean(r.completed_at);
+  const pct = done ? 100 : Math.max(0, Math.min(100, Number(r.progress) || 0));
+  if (!done && pct <= 0) return '';
+  const filled = done ? 10 : Math.max(1, Math.round(pct / 10));
+  const tiles = Array.from({ length: 10 }, (_, i) => `<i${i < filled ? ' class="on"' : ''}></i>`).join('');
+  const label = done ? 'Finished' : `${Math.round(pct)}% through`;
+  return `<div class="rc-run${done ? ' rc-run--done' : ''}" role="img" aria-label="${label}">${tiles}<b class="rc-flag" aria-hidden="true"></b></div>`;
+}
+
+/* Continue card: how far along, what's left, and the next action. */
+function nowLine(r) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(r.progress) || 0)));
+  const total = parseMins(r);
+  const left = total ? Math.max(1, Math.round(total * (100 - pct) / 100)) : 0;
+  const verb = r.type === 'youtube' ? 'Keep watching' : 'Keep reading';
+  const where = pct ? `${pct}%${left ? ` · ${left} min left` : ''}` : (left ? `${left} min` : 'Started');
+  return `<div class="rc-now"><span class="rc-left">${esc(where)}</span><span class="rc-go" aria-hidden="true">${verb}</span></div>`;
+}
+
 /* ---------- unified resource card ---------- */
-function card(r, { rec = false } = {}){
+function card(r, { rec = false, now = false } = {}){
   const idx = registerCard(r);
-  if (r.status === 'processing') return processingCard(idx);
+  if (r.status === 'processing') return processingCard(idx, r);
   if (r.status === 'failed') return failedCard(r, idx);
   const hue = hueFor(r.topics, r.type);
   const hueL = hueLightFor(r.topics, r.type);
-  const cls = ['res-card', `rc-${r.type}`, rec ? 'res-card--rec' : '', r.completed_at ? 'res-card--done' : ''].filter(Boolean).join(' ');
+  const cls = ['res-card', `rc-${r.type}`, rec ? 'res-card--rec' : '', now ? 'res-card--now' : '', r.completed_at ? 'res-card--done' : ''].filter(Boolean).join(' ');
   const topic = (r.topics && r.topics[0]) || '';
   const recommendationReason = r.why || r.reason_detail ||
     (topic ? `It connects to your learning around ${topic}.` : 'It fits the learning direction you are building.');
-  const recommendationWhat = `${TYPE_LABEL[r.type] || 'Resource'}${topic ? ` about ${topic}` : ''}`;
   const hasThumbnail = Boolean(r.thumbnail);
   const media = hasThumbnail
     ? `<div class="rc-media ${r.type === 'youtube' ? 'rc-media--video ' : ''}rc-media--thumb"
@@ -144,14 +205,17 @@ function card(r, { rec = false } = {}){
              role="button" tabindex="0" style="--h:${hue};--hl:${hueL}">
       ${media}
       <div class="rc-body">
-        <p class="rc-src">${esc(r.by || '')}</p>
+        <div class="rc-top"><span class="rc-type rc-type--${esc(r.type)}">${esc(TYPE_LABEL[r.type] || 'Link')}</span>${r.meta ? `<span class="rc-meta">${esc(r.meta)}</span>` : ''}</div>
+        <p class="rc-src"><span class="rc-by">${esc(r.by || '')}</span>${r.meta ? `<span class="rc-len">${esc(r.meta)}</span>` : ''}</p>
         <h3 class="rc-title">${esc(r.title)}</h3>
-        ${rec ? `<p class="rc-why"><span class="rc-why-tag">AI match</span><strong>What:</strong> ${recommendationWhat}. <strong>Why:</strong> ${recommendationReason}</p>` : ''}
+        ${progressRun(r)}
+        ${now ? nowLine(r) : ''}
+        ${rec ? `<p class="rc-why"><span class="rc-why-tag">AI match</span>${recommendationReason}</p>` : ''}
         <div class="rc-foot">
           ${topic ? `<span class="rc-chip">${topic}</span>` : ''}
           <span class="rc-chip rc-chip--type">${TYPE_LABEL[r.type]}</span>
           ${r.completed_at ? '<span class="rc-chip rc-chip--done" title="Done">✓ Done</span>' : ''}
-          ${r.note ? '<span class="rc-chip rc-chip--note" title="Has your notes">✎ Note</span>' : ''}
+          ${r.note ? '<span class="rc-chip rc-chip--note" title="Has your notes">${PX_PENCIL}Note</span>' : ''}
           <button class="rc-ask" data-ask-card="${idx}" aria-label="Ask AI about this">Ask AI</button>
         </div>
       </div>
@@ -169,13 +233,33 @@ async function apiFetch(path, opts = {}) {
   return json;
 }
 
+/** A readable heading for a link: the page title when we have one, else one built from the URL. */
+function looksLikeUrl(t) { return /^https?:\/\//i.test(String(t || '').trim()); }
+function titleFromUrl(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    let slug = parts.reverse().find(p => /[a-z]/i.test(p) && !/^@/.test(p) && !/^(p|post|posts|blog|article|articles|watch|index\.html?)$/i.test(p)) || '';
+    slug = slug.replace(/\.(html?|php|aspx?)$/i, '').replace(/-[0-9a-f]{8,}$/i, '').replace(/[-_+]+/g, ' ').trim();
+    if (!slug || slug.length < 3) return host;
+    return slug.charAt(0).toUpperCase() + slug.slice(1);
+  } catch { return String(url || 'Untitled'); }
+}
+function displayTitle(r) {
+  const t = String(r.title || '').trim();
+  if (t && !looksLikeUrl(t) && t !== '(Processing…)') return t;
+  return r.url ? titleFromUrl(r.url) : (t || 'Untitled');
+}
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
+
 /** Transform an API resource into the shape card() expects */
 function apiToCard(r) {
   const mins = r.duration_seconds
     ? Math.round(r.duration_seconds / 60)
     : (r.reading_time_minutes || 0);
   const meta = mins > 0
-    ? (r.source_type === 'youtube' ? `${mins} min` : `${mins} min read`)
+    ? ((r.source_type === 'youtube' || r.source_type === 'video') ? `${mins} min` : `${mins} min read`)
     : (r.page_count ? `${r.page_count} pages` : '');
 
   const addedMs = r.added_at ? new Date(r.added_at.replace(' ', 'T') + 'Z').getTime() : 0;
@@ -190,8 +274,8 @@ function apiToCard(r) {
   return {
     _id: r.id,
     type: _typeMap[r.source_type] || r.source_type || 'article',
-    by: r.creator_name || r.author_name || r.source || '',
-    title: r.title || '(Processing…)',
+    by: r.creator_name || r.author_name || r.source || hostOf(r.url),
+    title: displayTitle(r),
     meta,
     date: `Saved ${dateStr}`,
     topics,
@@ -225,10 +309,13 @@ async function loadResources() {
       .slice(0, 3);
     const inProgressIds = new Set(inProgress.map(r => r._id));
     const toLearn = active.filter(r => !inProgressIds.has(r._id));
-    $('#continueGrid').innerHTML = inProgress.map((r) => card(r)).join('');
+    $('#continueGrid').innerHTML = inProgress.map((r, i) => card(r, { now: i === 0 })).join('');
     $('#continueBlock').hidden = inProgress.length === 0;
-    $('#toLearnHeading').hidden = inProgress.length === 0 || toLearn.length === 0;
+    $('#toLearnHeading').hidden = toLearn.length === 0;
+    const tc = $('#trailCount'); if (tc) tc.textContent = `${toLearn.length} ${toLearn.length === 1 ? 'stop' : 'stops'} ahead`;
     grid.innerHTML = toLearn.map((r) => card(r)).join('');
+    renderTopicChips();
+    renderLearnMascot();
     const doneCount = cards.length - active.length;
     const doneNote = $('#libraryDoneNote');
     doneNote.hidden = doneCount === 0;
@@ -329,6 +416,7 @@ async function loadDiscover() {
 }
 
 function renderDiscover() {
+  renderMission();
   if (!_allRecs.length && !_allTrends.length) return;
 
   // ── AI Recommended section ──────────────────────────────────
@@ -380,6 +468,27 @@ function renderDiscover() {
   }
 }
 
+/* Pip picks one recommendation as this visit's mission. */
+let _missionIdx = 0;
+function renderMission() {
+  const cardEl = $('#missionCard');
+  if (!cardEl) return;
+  const real = _allRecs.filter(r => r.url && !/google\.com\/search|youtube\.com\/results/.test(r.url));
+  const pool = real.length ? real : _allRecs;
+  if (!pool.length) { cardEl.hidden = true; return; }
+  const rec = recToCard(pool[_missionIdx % pool.length]);
+  const verb = rec.type === 'youtube' ? 'Watch' : rec.type === 'pdf' ? 'Read the paper' : 'Read';
+  const topic = rec.topics[0];
+  $('#missionHeading').textContent = `${verb}: ${rec.title}`;
+  $('#missionWhy').textContent = rec.why || (topic ? `It levels you up in ${topic}.` : 'It fits where you want to go next.');
+  $('#missionReward').textContent = topic || '';
+  $('#missionReward').hidden = !topic;
+  $('#missionStart').onclick = () => openDetail(rec);
+  $('#missionNext').hidden = pool.length < 2;
+  cardEl.hidden = false;
+}
+$('#missionNext')?.addEventListener('click', () => { _missionIdx++; renderMission(); });
+
 function _typeMapForFilter(type) {
   return ({ video: 'youtube', newsletter: 'substack', other: 'article' })[type] || type || 'article';
 }
@@ -397,8 +506,9 @@ $$('[data-discover-filter]').forEach((button) => button.addEventListener('click'
 $('#discoverSearch')?.addEventListener('input', renderDiscover);
 
 /* ---------- card detail ---------- */
-const detailDialog = $('.detail-dialog');
 let _currentDetailResource = null;
+let _detailFrom = 'learning';     // the view the content page was opened from (breadcrumb + back)
+let _currentView = null;
 let _sessionStart = null;      // when current detail was opened
 const MIN_SESSION_SECS = 10;   // ignore accidental taps under 10 s
 const DETAIL_SUMMARY_MAX_CHARS = 360;
@@ -439,7 +549,26 @@ function renderDetailDialog(obj) {
   // Identity
   const byParts = [obj.by].filter(Boolean);
   $('#detailKicker').textContent = [TYPE_LABEL[obj.type], ...byParts].filter(Boolean).join(' · ');
-  $('#detailTitle').textContent = obj.title || 'Untitled';
+  const title = displayTitle(obj);
+  $('#detailTitle').textContent = title;
+  const fromLabel = { learning: 'Learning', discover: 'Discover', history: 'History', goal: 'Goal' }[_detailFrom] || 'Learning';
+  const crumbFrom = $('#crumbFrom');
+  crumbFrom.textContent = fromLabel;
+  crumbFrom.href = `#${_detailFrom === 'goal' ? 'discover' : _detailFrom}`;
+  $('#crumbType').textContent = TYPE_LABEL[obj.type] || 'Resource';
+  $('#crumbTitle').textContent = title.length > 60 ? title.slice(0, 60) + '…' : title;
+  document.title = `${title} — Learning Engine`;
+
+  // Watch YouTube videos right on the page; other content shows its cover image.
+  const player = $('#detailPlayer');
+  const ytId = obj.type === 'youtube' ? youtubeId(obj.url) : null;
+  if (ytId) {
+    player.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?rel=0" title="${esc(title)}" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    player.hidden = false;
+  } else {
+    player.innerHTML = '';
+    player.hidden = true;
+  }
 
   // Meta line: duration/reading time · date added
   const metaParts = [];
@@ -449,7 +578,7 @@ function renderDetailDialog(obj) {
 
   const thumbnail = $('#detailThumbnail');
   const thumbnailImage = $('#detailThumbnailImage');
-  if (obj.thumbnail) {
+  if (obj.thumbnail && !ytId) {
     thumbnailImage.src = obj.thumbnail;
     thumbnailImage.alt = `Thumbnail for ${obj.title || 'video'}`;
     thumbnail.hidden = false;
@@ -480,7 +609,7 @@ function renderDetailDialog(obj) {
   const covers = obj.covers || [];
   const coversBlock = $('#detailCoversBlock');
   if (covers.length > 0) {
-    $('#detailCovers').innerHTML = covers.map(c => `<li>${c}</li>`).join('');
+    $('#detailCovers').innerHTML = covers.map(c => `<li>${esc(c)}</li>`).join('');
     coversBlock.hidden = false;
   } else {
     coversBlock.hidden = true;
@@ -492,13 +621,13 @@ function renderDetailDialog(obj) {
   const sourceTags = [TYPE_LABEL[obj.type], platformName(obj)];
   const allTags = [...new Set([...sourceTags, ...topics.slice(0, 1)].filter(Boolean))].slice(0, 3);
   const topicsEl = $('#detailTopics');
-  topicsEl.innerHTML = allTags.map(t => `<span>${t}</span>`).join('');
+  topicsEl.innerHTML = allTags.map(t => `<span>${esc(t)}</span>`).join('');
   topicsEl.hidden = allTags.length === 0;
 
   // Open source link
   const link = $('#detailOpen');
   link.href = obj.url || '#';
-  link.textContent = `Open on ${platformName(obj)}`;
+  link.textContent = `Open on ${platformName(obj) || hostOf(obj.url) || 'source'}`;
   link.style.display = obj.url ? '' : 'none';
 
   // Delete button
@@ -514,7 +643,10 @@ function renderDetailDialog(obj) {
   _noteDirty = false;
   clearTimeout(_noteTimer);
   $('#detailNoteBlock').hidden = !obj._id;
-  $('#detailNote').value = obj.note || '';
+  $('.item-layout').classList.toggle('item-layout--notes', Boolean(obj._id));
+  _notePoints = parseNotePoints(obj.note);
+  $('#noteInput').value = '';
+  renderStickyNotes();
   $('#detailNoteStatus').textContent = obj.note_updated_at ? `Saved ${new Date(obj.note_updated_at).toLocaleDateString()}` : '';
   renderDoneButton(obj);
 
@@ -523,12 +655,36 @@ function renderDetailDialog(obj) {
   $('#detailRelatedList').innerHTML = '';
 }
 
-async function openDetail(obj) {
+function youtubeId(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes('youtu.be')) return u.pathname.slice(1).split('/')[0] || null;
+    if (u.searchParams.get('v')) return u.searchParams.get('v');
+    const m = u.pathname.match(/\/(embed|shorts|live)\/([\w-]{6,})/);
+    return m ? m[2] : null;
+  } catch { return null; }
+}
+
+/** Leaving the content page: save notes and record the time spent on it. */
+function leaveDetail() {
+  if (!_currentDetailResource) return;
+  saveNote();
+  const player = $('#detailPlayer');
+  if (player) player.innerHTML = '';   // stop playback
+  flushSessionTime().then(() => loadAnalytics());
+}
+
+/** Content opens as its own page: Learning › Video › Title. */
+async function openDetail(obj, { push = true } = {}) {
+  if (!obj) return;
+  if (_currentView && _currentView !== 'item') _detailFrom = _currentView;
   // Flush previous session before opening a new one
-  await flushSessionTime();
+  if (_currentDetailResource && _currentDetailResource !== obj) { saveNote(); await flushSessionTime(); }
 
   renderDetailDialog(obj);
-  detailDialog.showModal();
+  const hash = obj._id ? `#item/${obj._id}` : '#item';
+  if (push && location.hash !== hash) history.pushState(null, '', hash);
+  showPanel('item');
 
   if (!obj._id) return; // rec card with no library ID — no API to call
 
@@ -550,7 +706,8 @@ async function openDetail(obj) {
     obj.note_updated_at = data.note_updated_at || null;
     obj.completed_at = data.completed_at || null;
     if (!_noteDirty) {
-      $('#detailNote').value = obj.note;
+      _notePoints = parseNotePoints(obj.note);
+      renderStickyNotes();
       $('#detailNoteStatus').textContent = obj.note_updated_at ? `Saved ${new Date(obj.note_updated_at).toLocaleDateString()}` : '';
     }
     renderDoneButton(obj);
@@ -562,7 +719,7 @@ async function openDetail(obj) {
       $('#detailSummary').classList.remove('detail-summary--loading');
     }
 
-    if (data.thumbnail) {
+    if (data.thumbnail && !(obj.type === 'youtube' && youtubeId(obj.url))) {
       obj.thumbnail = data.thumbnail;
       const thumbnailImage = $('#detailThumbnailImage');
       thumbnailImage.src = data.thumbnail;
@@ -576,10 +733,10 @@ async function openDetail(obj) {
       relatedList.innerHTML = data.related.map(r => {
         const c = apiToCard(r);
         return `
-          <button class="detail-related-item" data-related-id="${r.id}">
+          <button class="detail-related-item" data-related-id="${esc(r.id)}">
             <span class="dri-type">${TYPE_LABEL[c.type] || 'Resource'}</span>
-            <span class="dri-title">${c.title}</span>
-            <span class="dri-by">${c.by || ''}</span>
+            <span class="dri-title">${esc(c.title)}</span>
+            <span class="dri-by">${esc(c.by || '')}</span>
           </button>`;
       }).join('');
 
@@ -590,7 +747,6 @@ async function openDetail(obj) {
           try {
             const { data: relData } = await apiFetch(`/api/resources/${relId}`);
             const relCard = apiToCard(relData);
-            detailDialog.close();
             openDetail(relCard);
           } catch {}
         });
@@ -645,7 +801,8 @@ $('#detailDelete')?.addEventListener('click', async () => {
   if (!confirm(`Delete "${obj.title}"? This cannot be undone.`)) return;
   try {
     await apiFetch(`/api/resources/${obj._id}`, { method: 'DELETE' });
-    detailDialog.close();
+    _currentDetailResource = null;
+    location.hash = '#' + (_detailFrom === 'goal' ? 'discover' : _detailFrom);
     loadResources();
     toast('Deleted');
   } catch (err) {
@@ -653,14 +810,40 @@ $('#detailDelete')?.addEventListener('click', async () => {
   }
 });
 
-/* ---------- Notes (one per resource, autosaved) ---------- */
+/* ---------- Notes: sticky notes, one point each, autosaved ----------
+   Stored in the resource's single note field as "- point" lines, so Ask AI,
+   search and History keep reading them as plain text. */
 let _noteTimer = null;
 let _noteDirty = false;
+let _notePoints = [];
+function parseNotePoints(note) {
+  return String(note || '').split('\n').map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+}
+function serializeNotePoints(points) {
+  return points.map(p => `- ${p.replace(/\s*\n+\s*/g, ' ').trim()}`).filter(l => l.length > 2).join('\n');
+}
+const STICKY_TONES = 4;
+function renderStickyNotes() {
+  const list = $('#stickyNotes');
+  if (!list) return;
+  list.innerHTML = _notePoints.map((p, i) => `
+    <li class="sticky-note sticky-note--${i % STICKY_TONES}">
+      <p class="sticky-text" contenteditable="plaintext-only" spellcheck="true" data-note-edit="${i}" aria-label="Note ${i + 1}, editable">${esc(p)}</p>
+      <button type="button" class="sticky-remove" data-note-remove="${i}" aria-label="Delete note ${i + 1}">×</button>
+    </li>`).join('');
+  $('#notesEmpty').hidden = _notePoints.length > 0;
+}
+function queueNoteSave(delay = 600) {
+  _noteDirty = true;
+  $('#detailNoteStatus').textContent = 'Saving…';
+  clearTimeout(_noteTimer);
+  _noteTimer = setTimeout(() => saveNote(), delay);
+}
 async function saveNote(obj = _currentDetailResource) {
   if (!obj?._id || !_noteDirty) return;
   clearTimeout(_noteTimer);
   _noteDirty = false;
-  const value = $('#detailNote').value;
+  const value = serializeNotePoints(_notePoints);
   const status = $('#detailNoteStatus');
   status.textContent = 'Saving…';
   try {
@@ -669,19 +852,51 @@ async function saveNote(obj = _currentDetailResource) {
     obj.note_updated_at = data.note_updated_at;
     const listed = RESOURCES.find(r => r._id === obj._id);
     if (listed) listed.note = data.note;
-    if (_currentDetailResource === obj) status.textContent = data.note ? 'Saved' : 'Note cleared';
+    if (_currentDetailResource === obj) status.textContent = data.note ? 'Saved' : 'Notes cleared';
   } catch (err) {
     _noteDirty = true;
-    if (_currentDetailResource === obj) status.textContent = 'Could not save — will retry when you close';
+    if (_currentDetailResource === obj) status.textContent = 'Could not save — will retry when you leave this page';
   }
 }
-$('#detailNote')?.addEventListener('input', () => {
-  _noteDirty = true;
-  $('#detailNoteStatus').textContent = 'Editing…';
-  clearTimeout(_noteTimer);
-  _noteTimer = setTimeout(() => saveNote(), 800);
+$('#noteAddForm')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#noteInput');
+  const text = input.value.replace(/\s+/g, ' ').trim();
+  if (!text) { input.focus(); return; }
+  _notePoints.push(text);
+  input.value = '';
+  renderStickyNotes();
+  queueNoteSave(200);
+  input.focus();
 });
-$('#detailNote')?.addEventListener('blur', () => saveNote());
+$('#noteInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#noteAddForm').requestSubmit(); }
+});
+$('#stickyNotes')?.addEventListener('click', (e) => {
+  const rm = e.target.closest('[data-note-remove]');
+  if (!rm) return;
+  _notePoints.splice(+rm.dataset.noteRemove, 1);
+  renderStickyNotes();
+  queueNoteSave(200);
+});
+$('#stickyNotes')?.addEventListener('input', (e) => {
+  const ed = e.target.closest('[data-note-edit]');
+  if (!ed) return;
+  _notePoints[+ed.dataset.noteEdit] = ed.textContent;
+  queueNoteSave(900);
+});
+$('#stickyNotes')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.closest('[data-note-edit]')) { e.preventDefault(); e.target.blur(); }
+});
+$('#stickyNotes')?.addEventListener('focusout', (e) => {
+  const ed = e.target.closest('[data-note-edit]');
+  if (!ed) return;
+  const i = +ed.dataset.noteEdit;
+  const text = ed.textContent.replace(/\s+/g, ' ').trim();
+  if (!text) { _notePoints.splice(i, 1); renderStickyNotes(); queueNoteSave(100); }
+  else if (text !== _notePoints[i]) { _notePoints[i] = text; queueNoteSave(100); }
+  else if (_noteDirty) saveNote();
+});
 
 /* ---------- Done / consumed ---------- */
 function renderDoneButton(obj) {
@@ -736,7 +951,7 @@ $('#detailRecDismiss')?.addEventListener('click', async () => {
   try {
     await apiFetch(`/api/recommendations/${obj._recId}/dismiss`, { method: 'POST' });
     _allRecs = _allRecs.filter(r => r.id !== obj._recId);
-    detailDialog.close();
+    location.hash = '#discover';
     renderDiscover();
     toast('Got it — you’ll see less like this');
   } catch { toast('Could not update — try again'); }
@@ -813,7 +1028,7 @@ function renderHistory() {
           <span class="history-text">
             <span class="history-title">${esc(c.title)}</span>
             <span class="history-meta">${meta}</span>
-            ${r.note ? `<span class="history-note">✎ ${esc(r.note.slice(0, 180))}${r.note.length > 180 ? '…' : ''}</span>` : ''}
+            ${r.note ? (() => { const n = parseNotePoints(r.note).join(' · '); return `<span class="history-note">${PX_PENCIL}${esc(n.slice(0, 180))}${n.length > 180 ? '…' : ''}</span>`; })() : ''}
           </span>
         </button>
         <div class="history-actions">
@@ -878,7 +1093,9 @@ function applyFilters(){
   $('#emptyNote').hidden = shown > 0;
 }
 $('#search').addEventListener('input', applyFilters);
-$$('[data-filter-set] .chip').forEach((chip) => chip.addEventListener('click', () => {
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-filter-set] .chip');
+  if (!chip) return;
   const set = chip.closest('[data-filter-set]');
   // Discover uses the shared visual filter component but owns its state above.
   if (!chip.dataset.type && !chip.dataset.topic) return;
@@ -888,13 +1105,55 @@ $$('[data-filter-set] .chip').forEach((chip) => chip.addEventListener('click', (
   if (set.dataset.filterSet === 'type') fType = chip.dataset.type;
   else fTopic = chip.dataset.topic;
   applyFilters();
-}));
+});
+
+/* Topic chips come from what this person has actually saved. */
+function renderTopicChips() {
+  const el = $('#topicChips');
+  if (!el) return;
+  const counts = {};
+  RESOURCES.filter(r => !r.completed_at).forEach(r => (r.topics || []).forEach(t => { counts[t] = (counts[t] || 0) + 1; }));
+  const topics = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t);
+  if (fTopic !== 'all' && !topics.includes(fTopic)) fTopic = 'all';
+  el.hidden = topics.length < 2;
+  el.innerHTML = [['all', 'All topics'], ...topics.map(t => [t, t])].map(([v, label]) => {
+    const on = fTopic === v;
+    return `<button class="chip${on ? ' on' : ''}" data-topic="${esc(v)}" aria-pressed="${on}">${esc(label)}</button>`;
+  }).join('');
+}
 
 /* ---------- view routing ---------- */
-const VIEWS = ['learning', 'discover', 'history', 'goals', 'goal'];
+const VIEWS = ['learning', 'discover', 'history', 'goals', 'goal', 'item'];
 let _discoverLoaded = false;
 let _goalsLoaded = false;
-function setView(name){
+
+function showPanel(name) {
+  if (_currentView === 'item' && name !== 'item') leaveDetail();
+  _currentView = name;
+  $$('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+  const navName = name === 'item' ? (_detailFrom === 'goal' ? 'discover' : _detailFrom) : name === 'goal' ? 'discover' : name;
+  $$('.nav a').forEach((a) => {
+    const active = a.dataset.view === navName;
+    a.classList.toggle('active', active);
+    if (active) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
+  });
+  window.scrollTo({ top: 0 });
+  if (!document.querySelector('dialog[open]')) $('#main').focus({ preventScroll: true });
+}
+
+async function openDetailById(id) {
+  try {
+    const { data } = await apiFetch(`/api/resources/${encodeURIComponent(id)}`);
+    openDetail(apiToCard(data), { push: false });
+  } catch {
+    toast('Could not open that item');
+    setView('learning');
+  }
+}
+
+function setView(route){
+  const [rawName, arg] = String(route || '').split('/');
+  let name = rawName;
   // Legacy #goals route → discover Goals tab
   if (name === 'goals') {
     setView('discover');
@@ -902,17 +1161,20 @@ function setView(name){
     return;
   }
   if (!VIEWS.includes(name)) name = 'learning';
-  $$('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
-  $$('.nav a').forEach((a) => {
-    const active = a.dataset.view === name || (name === 'goal' && a.dataset.view === 'discover');
-    a.classList.toggle('active', active);
-    if (active) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
-  });
+  if (name === 'item') {
+    const cur = _currentDetailResource;
+    if (cur && (!arg || cur._id === arg)) {
+      if (_currentView !== 'item') { renderDetailDialog(cur); showPanel('item'); }
+      return;
+    }
+    if (arg && _bootReady) { openDetailById(arg); return; }
+    if (arg) { _pendingItemId = arg; return; }
+    name = 'learning';
+  }
+  showPanel(name);
   const titles = { learning: 'Learning — Learning Engine', discover: 'Discover — Learning Engine', history: 'History — Learning Engine', goal: 'Goal — Learning Engine' };
   document.title = titles[name] || 'Learning Engine';
   if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
-  window.scrollTo({ top: 0 });
-  if (!document.querySelector('dialog[open]')) $('#main').focus({ preventScroll: true });
   if (name === 'history') loadHistory({ reset: true });
   // Lazy-load Discover on first visit
   if (name === 'discover' && (!_discoverLoaded || _recsStale)) {
@@ -921,6 +1183,8 @@ function setView(name){
     loadDiscover();
   }
 }
+let _bootReady = false;
+let _pendingItemId = null;
 window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
 
 /* ---------- Discover tabs ---------- */
@@ -993,20 +1257,20 @@ try { _storedTheme = localStorage.getItem('le-theme'); } catch {}
 setTheme(_storedTheme || 'system');
 $$('[data-theme-set]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
 
-/* ---------- UI mode (classic / mario) ---------- */
+/* ---------- UI mode (classic / tileset) ---------- */
+// Older saved values ("mario", "tileset") migrate to the Trail world.
+function _normUiMode(mode) { return mode === 'classic' ? 'classic' : 'trail'; }
 function _applyUiMode(mode) {
-  const isMario = mode === 'mario';
-  document.documentElement.setAttribute('data-ui', isMario ? 'mario' : 'classic');
-  // Show/hide Mario decorative elements
-  $$('.mario-xp-bar, .mario-coins, .mario-sprite').forEach(el => { el.hidden = !isMario; });
+  const isTileset = _normUiMode(mode) === 'trail';
+  document.documentElement.setAttribute('data-ui', isTileset ? 'trail' : 'classic');
   // Swap brand mark
   const classic = document.querySelector('.brand-mark-classic');
-  const mario = document.querySelector('.brand-mark-mario');
-  if (classic) classic.hidden = isMario;
-  if (mario) mario.hidden = !isMario;
+  const playful = document.querySelector('.brand-mark-mario');
+  if (classic) classic.hidden = isTileset;
+  if (playful) playful.hidden = !isTileset;
   // Sync buttons
   $$('[data-ui-set]').forEach(b => {
-    const selected = b.dataset.uiSet === (isMario ? 'mario' : 'classic');
+    const selected = b.dataset.uiSet === (isTileset ? 'trail' : 'classic');
     b.classList.toggle('on', selected);
     b.setAttribute('aria-pressed', String(selected));
   });
@@ -1020,14 +1284,14 @@ function setUiMode(mode) {
 // Init on load
 let _storedUiMode;
 try { _storedUiMode = localStorage.getItem('le-ui-mode'); } catch {}
-_applyUiMode(_storedUiMode || 'mario');
+_applyUiMode(_storedUiMode || 'trail');
 
 // Toggle handler — reloads page so all CSS is cleanly applied
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-ui-set]');
   if (!btn) return;
   const mode = btn.dataset.uiSet;
-  const current = localStorage.getItem('le-ui-mode') || 'mario';
+  const current = _normUiMode(localStorage.getItem('le-ui-mode'));
   if (mode === current) return;
   setUiMode(mode);
   // Small delay so the user sees the button activate before reload
@@ -1061,7 +1325,7 @@ async function openSettings() {
       b.setAttribute('aria-pressed', String(selected));
     });
     // Sync UI mode buttons
-    const currentUiMode = localStorage.getItem('le-ui-mode') || 'mario';
+    const currentUiMode = _normUiMode(localStorage.getItem('le-ui-mode'));
     $$('[data-ui-set]').forEach(b => {
       const selected = b.dataset.uiSet === currentUiMode;
       b.classList.toggle('on', selected);
@@ -1196,9 +1460,12 @@ function pzCollect() {
   _pz.apps = commaList($('#pzApps').value);
 }
 
-async function openPersonalize() {
+async function openPersonalize({ onboarding = false } = {}) {
   if (!pzDialog) return;
+  _pzOnboarding = onboarding;
   dismissWelcome();
+  $('#pzHeading').textContent = onboarding ? 'Let\'s personalize your learning' : 'Personalization';
+  $('#pzOnboardingNote').hidden = !onboarding;
   _pz = { step: 1, level: null, outcome: null, depth: null, formats: [], topics: [], topicOptions: [], seeds: [], industry: '', intent: '', hours: 5, apps: [] };
   const [profileRes, seedsRes, prefsRes] = await Promise.allSettled([
     apiFetch('/api/profile'), apiFetch('/api/profile/seeds'), apiFetch('/api/preferences'),
@@ -1249,7 +1516,8 @@ async function pzAddSeed(payload, input) {
   pzRenderChoices();
 }
 
-$$('[data-open-personalize], [data-welcome-personalize]').forEach(b => b.addEventListener('click', openPersonalize));
+$$('[data-open-personalize]').forEach(b => b.addEventListener('click', () => openPersonalize({ onboarding: false })));
+$$('[data-welcome-personalize]').forEach(b => b.addEventListener('click', () => openPersonalize({ onboarding: true })));
 
 pzDialog?.addEventListener('click', (e) => {
   const single = e.target.closest('[data-pz-single] .chip');
@@ -1352,7 +1620,9 @@ $('#pzForm')?.addEventListener('submit', async (e) => {
       .then(({ data }) => { _allRecs = data || []; renderDiscover(); })
       .catch(() => {});
     pzDialog.close();
-    toast('Personalization saved — Discover is updating');
+    toast(_pzOnboarding ? `All set — ${MASCOT_NAME} is picking your first missions in Discover` : 'Personalization saved — Discover is updating');
+    if (_pzOnboarding && !RESOURCES.length) setTimeout(() => $('[data-add]')?.click(), 400);
+    _pzOnboarding = false;
   } catch (err) {
     status.textContent = 'Could not save. Try again.';
   } finally {
@@ -1783,8 +2053,7 @@ $('#askHomeForm')?.addEventListener('submit', (e) => {
 $('#detailAskBtn')?.addEventListener('click', () => {
   const obj = _currentDetailResource;
   if (!obj) return;
-  detailDialog.close();
-  openAsk(null, askContextFor(obj));
+  openAsk(null, askContextFor(obj));   // opens beside the content page
 });
 
 // Initialize conv list on boot
@@ -1819,13 +2088,13 @@ function showAddPreview(resource) {
   $('#previewKicker').textContent = resource.duplicate ? 'Already in your library' : 'Understood as';
   $('#previewMark').textContent = type === 'youtube' ? '▶' : type === 'pdf' ? '⬜' : '⬛';
   $('#previewSrc').textContent = `${typeLabel[type] || 'Article'}${src ? ' · ' + src : ''}${metaPart}`;
-  $('#previewTitle').textContent = resource.title || resource.url || 'Saved';
+  $('#previewTitle').textContent = displayTitle(resource) || 'Saved';
 
   const topics = Array.isArray(resource.topics) ? resource.topics : [];
   const topicsEl = $('#previewTopics');
   const topicsLabel = $('#previewTopicsLabel');
   if (topics.length > 0) {
-    topicsEl.innerHTML = topics.map(t => `<span>${t}</span>`).join('');
+    topicsEl.innerHTML = topics.map(t => `<span>${esc(t)}</span>`).join('');
     topicsLabel.hidden = false;
     topicsEl.hidden = false;
   } else {
@@ -2270,21 +2539,29 @@ $$('.sheet-close').forEach((b) => { const d = b.closest('dialog'); if (d) b.addE
 $$('dialog.sheet').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
 // Escape for dialogs is handled natively by the browser for <dialog> elements
 
-// Flush session timer when the detail dialog closes, then refresh analytics
-detailDialog.addEventListener('close', () => {
-  saveNote();
-  flushSessionTime().then(() => loadAnalytics());
-});
+window.addEventListener('pagehide', () => { if (_currentView === 'item') saveNote(); });
 
-/* ---------- welcome ---------- */
+/* ---------- welcome / onboarding ----------
+   New accounts are welcomed by Pip and taken through personalization first.
+   Afterwards personalization lives in Settings and reopens the same flow. */
 const welcome = $('.welcome-dialog');
+let _pzOnboarding = false;
 function onboardingStorageKey(){ return `le-onboarding-dismissed:${_currentUser?.id || 'local'}`; }
+function onboardingDone(){ try { return Boolean(localStorage.getItem(onboardingStorageKey())); } catch { return false; } }
 function dismissWelcome(){ try { localStorage.setItem(onboardingStorageKey(), '1'); } catch {} if (welcome.open) welcome.close(); }
-function maybeShowFirstDay(){
-  if (!welcome || welcome.open || RESOURCES.length > 0) return;
-  try { if (localStorage.getItem(onboardingStorageKey())) return; } catch {}
-  welcome.showModal();
+function isPersonalized(profile) {
+  const q = profile?.learning_questionnaire || {};
+  return Boolean(profile?.learning_intent || (Array.isArray(q.topics) && q.topics.length) || q.level || q.outcome);
 }
+let _onboardingCheck = null;
+function maybeStartOnboarding(){
+  if (!welcome || welcome.open || onboardingDone() || _onboardingCheck) return;
+  _onboardingCheck = apiFetch('/api/profile').then(({ data }) => {
+    if (isPersonalized(data)) { dismissWelcome(); return; }
+    if (!document.querySelector('dialog[open]')) welcome.showModal();
+  }).catch(() => {}).finally(() => { _onboardingCheck = null; });
+}
+function maybeShowFirstDay(){ maybeStartOnboarding(); }
 $('[data-welcome-dismiss]').addEventListener('click', dismissWelcome);
 if (welcome) welcome.addEventListener('click', e => { if (e.target === welcome) dismissWelcome(); });
 
@@ -2298,54 +2575,88 @@ function fmtSeconds(s) {
   return `${m}m`;
 }
 
+let _weekStats = null;
 async function loadAnalytics() {
   try {
-    const [{ data: summary }, { data: weekly }, { data: topics, insight }] = await Promise.all([
+    const [{ data: summary }, { data: weekly }] = await Promise.all([
       apiFetch('/api/analytics'),
       apiFetch('/api/analytics/weekly'),
-      apiFetch('/api/analytics/topics'),
     ]);
-
-    const insightsEl = $('#learnInsights');
-
-    // Single primary metric — actual learning time from activity events
-    const weekTime = fmtSeconds(summary.week_seconds);
-    $('#liStatTime').querySelector('.li-val').textContent = weekTime || '0m';
-
-    // Only show the insights block if there's any activity
-    const hasActivity = summary.total_resources > 0;
-    insightsEl.hidden = !hasActivity;
-    if (!hasActivity) return;
-
-    // Weekly bar chart
-    const maxSec = Math.max(...weekly.map(d => d.seconds), 1);
-    const hasWeekActivity = weekly.some(d => d.seconds > 0);
-    if (hasWeekActivity) {
-      const barsEl = $('#liBars');
-      barsEl.innerHTML = weekly.map(d => {
-        const heightPct = Math.round((d.seconds / maxSec) * 100);
-        const label = fmtSeconds(d.seconds);
-        const isToday = d.date === new Date().toISOString().slice(0, 10);
-        const hasTime = d.seconds > 0;
-        const stateClass = hasTime ? ' li-bar--active' : ' li-bar--empty';
-        return `
-          <div class="li-bar${stateClass}${isToday ? ' li-bar--today' : ''}" title="${d.day}: ${label}" role="img" aria-label="${d.day}: ${label} studied">
-            <span class="li-bar-fill" style="height:${Math.max(heightPct, 2)}%"></span>
-            <span class="li-bar-day">${isToday ? 'Today' : d.day}</span>
-            <span class="li-bar-time">${hasTime ? label : ''}</span>
-          </div>`;
-      }).join('');
-      $('#liChart').hidden = false;
-    }
-
-    // Insight sentence
-    if (insight) {
-      $('#liInsight').textContent = insight;
-      $('#liInsight').hidden = false;
-    }
+    const activeDays = (weekly || []).filter(d => d.seconds > 0).length;
+    _weekStats = { seconds: summary.week_seconds || 0, activeDays, days: weekly || [] };
+    renderLearnMascot();
+    renderWeekRun();
   } catch (err) {
     console.warn('loadAnalytics failed:', err.message);
   }
+}
+
+/* This week as stepping stones: studied days are raised by minutes, Pip stands on today,
+   and a flag at the end shows what's left of the weekly goal. */
+function renderWeekRun() {
+  const el = $('#weekRun');
+  if (!el) return;
+  const days = _weekStats?.days || [];
+  const secs = _weekStats?.seconds || 0;
+  const active = _weekStats?.activeDays || 0;
+  const title = $('#learnTitle');
+  const lede = $('#learnLede');
+  if (title) title.innerHTML = secs ? `You've walked <em>${esc(fmtSeconds(secs))}</em> this week.` : 'Learning';
+  if (lede && secs) lede.textContent = `${active} of 7 days so far. Every minute you study raises that day's stone.`;
+  if (days.length !== 7) { el.hidden = true; return; }
+  const today = days.length - 1;
+  const stones = days.map((d, i) => {
+    const mins = Math.round((d.seconds || 0) / 60);
+    const h = mins > 0 ? Math.min(64, 22 + Math.round(mins * 0.8)) : 0;
+    const label = i === today ? 'Today' : d.day;
+    return `<li class="wr-day${i === today ? ' wr-day--today' : ''}${mins ? '' : ' wr-day--rest'}" title="${esc(`${d.day}: ${mins ? fmtSeconds(d.seconds) : 'no study'}`)}">
+      ${i === today ? '<span class="wr-pip mascot-face" data-mascot="full" aria-hidden="true"></span>' : ''}
+      <span class="wr-blk"${h ? ` style="height:${h}px"` : ''}>${mins ? `<span class="wr-min">${mins}</span>` : ''}</span><span class="wr-lbl">${esc(label)}</span></li>`;
+  }).join('');
+  const target = (_prefs?.weekly_target_minutes ?? 300) * 60;
+  const left = Math.max(0, target - secs);
+  const goal = target
+    ? `<div class="wr-goal"><svg class="wr-flag" viewBox="0 0 40 84" aria-hidden="true" focusable="false"><rect x="4" y="4" width="4" height="78" rx="2"/><path d="M8 6h28l-7 10 7 10H8z"/></svg>
+        <p><b>${esc(left ? fmtSeconds(left) : 'Reached')}</b><span>${left ? 'to your weekly goal' : `your ${esc(fmtSeconds(target))} weekly goal`}</span></p></div>`
+    : '';
+  el.innerHTML = `<ol class="wr-days" role="img" aria-label="${esc(`This week: ${fmtSeconds(secs)} studied on ${active} of 7 days.`)}">${stones}</ol>${goal}`;
+  hydrateMascots(el);
+  el.hidden = false;
+}
+
+/* Pip tells you how much you've studied this week. */
+function renderLearnMascot() {
+  const line = $('#learnMascotLine');
+  const stats = $('#learnMascotStats');
+  if (!line) return;
+  const active = RESOURCES.filter(r => !r.completed_at && r.status !== 'failed');
+  const done = RESOURCES.filter(r => r.completed_at);
+  const doneThisWeek = done.filter(r => Date.now() - new Date(r.completed_at).getTime() < 7 * 86400000).length;
+  const secs = _weekStats?.seconds || 0;
+  const target = (_prefs?.weekly_target_minutes ?? 300) * 60;
+  if (!RESOURCES.length) {
+    line.textContent = 'Squeak! Save a video or blog you want to learn and I\'ll keep track of your study time.';
+  } else if (!secs) {
+    line.textContent = `Nothing studied yet this week. You have ${active.length} ${active.length === 1 ? 'thing' : 'things'} waiting — want to start one?`;
+  } else if (target && secs >= target) {
+    line.textContent = `Squeak squeak! You studied ${fmtSeconds(secs)} this week — that beats your ${fmtSeconds(target)} goal.`;
+  } else {
+    const next = active
+      .filter(r => r.status === 'ready' && (r.last_opened_at || r.time_spent_seconds > 0))
+      .sort((a, b) => String(b.last_opened_at || '').localeCompare(String(a.last_opened_at || '')))[0];
+    const after = active.find(r => r !== next && r.status === 'ready' && !(r.last_opened_at || r.time_spent_seconds > 0));
+    line.textContent = next
+      ? (after ? `Finish this one and “${after.title}” is your next stop.` : 'Finish this one and your trail is clear.')
+      : `You've studied ${fmtSeconds(secs)} this week${target ? ` — ${fmtSeconds(Math.max(0, target - secs))} to go to reach your goal` : ''}. Keep it going!`;
+  }
+  const items = [
+    secs ? ['This week', fmtSeconds(secs)] : null,
+    _weekStats?.activeDays ? ['Days studied', `${_weekStats.activeDays} of 7`] : null,
+    doneThisWeek ? ['Finished', String(doneThisWeek)] : null,
+    active.length ? ['To learn', String(active.length)] : null,
+  ].filter(Boolean);
+  stats.innerHTML = items.map(([k, v]) => `<li><span class="ms-val">${esc(v)}</span><span class="ms-lbl">${esc(k)}</span></li>`).join('');
+  stats.hidden = items.length === 0;
 }
 
 /* ---------- Account + boot ---------- */
@@ -2392,7 +2703,10 @@ async function boot() {
   setView(location.hash.slice(1) || 'learning');
   const ready = await initializeAccount();
   if (!ready) return;
-  apiFetch('/api/preferences').then(({ data }) => { _prefs = data; }).catch(() => {});
+  apiFetch('/api/preferences').then(({ data }) => { _prefs = data; renderLearnMascot(); }).catch(() => {});
+  _bootReady = true;
+  if (_pendingItemId) { const id = _pendingItemId; _pendingItemId = null; openDetailById(id); }
+  maybeStartOnboarding();
   loadResources();
   loadAnalytics();
   loadGoals();

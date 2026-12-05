@@ -7,100 +7,40 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Geist:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Press+Start+2P&family=Pixelify+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="./styles.css?v=43" />
-<link rel="stylesheet" href="./styles-mario.css?v=40" />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;700&family=Nunito:wght@600;700;800;900&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700;6..12,800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./styles.css?v=47" />
+<link rel="stylesheet" href="./styles-trail.css?v=1" />
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <div class="app">
 
   <aside class="rail">
-    <a class="brand" href="#learning"><span class="brand-mark"><span class="brand-mark-classic">Le</span><span class="brand-mark-mario" hidden>⭐</span></span><span class="brand-word">Learning<br>Engine</span></a>
+    <a class="brand" href="#learning"><span class="brand-mark"><span class="brand-mark-classic">Le</span><span class="brand-mark-mario" hidden><span class="mascot-face mascot-face--brand" data-mascot="face"></span></span></span><span class="brand-word">Learning Engine</span></a>
 
-    <button class="add-btn" data-add type="button"><b aria-hidden="true">+</b> <span class="add-text">Add learning</span></button>
+    <button class="add-btn" data-add type="button"><b aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6v12M6 12h12"/></svg></b> <span class="add-text">Add learning</span></button>
 
     <nav class="nav" aria-label="Primary">
-      <a href="#learning" data-view="learning"><span class="nav-ico">📚</span> <span class="nav-label">Learning</span></a>
-      <a href="#discover" data-view="discover"><span class="nav-ico">🗺</span> <span class="nav-label">Discover</span></a>
-      <a href="#history" data-view="history"><span class="nav-ico">✓</span> <span class="nav-label">History</span></a>
+      <a href="#learning" data-view="learning"><span class="nav-ico" aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/></svg></span> <span class="nav-label">Learning</span></a>
+      <a href="#discover" data-view="discover"><span class="nav-ico" aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="m15 9-2 4-4 2 2-4z"/></svg></span> <span class="nav-label">Discover</span></a>
+      <a href="#history" data-view="history"><span class="nav-ico" aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span> <span class="nav-label">History</span></a>
     </nav>
 
     <div class="rail-bottom">
-      <!-- Mario decorative elements — only visible in Mario theme -->
-      <div class="mario-xp-bar" aria-hidden="true" hidden>
-        <span class="mario-xp-label"><span>XP</span><span>620 / 1000</span></span>
-        <div class="mario-xp-track"><div class="mario-xp-fill"></div></div>
-      </div>
-      <div class="mario-coins" aria-hidden="true" hidden>
-        <span class="mario-coin-icon"></span>
-        <span>× 42</span>
-      </div>
-      <div class="mario-sprite" aria-hidden="true" hidden>
-        <svg class="mario-svg" viewBox="0 0 80 90" width="64" height="72" xmlns="http://www.w3.org/2000/svg" style="image-rendering:pixelated;shape-rendering:crispEdges">
-          <!-- HAT crown (red) -->
-          <rect x="25" y="0"  width="30" height="5"  fill="#e52521"/>
-          <!-- HAT brim (wider red) -->
-          <rect x="10" y="5"  width="58" height="5"  fill="#e52521"/>
-          <!-- HAIR left (dark brown) -->
-          <rect x="5"  y="10" width="12" height="5"  fill="#7a3a28"/>
-          <!-- FACE top row (skin) -->
-          <rect x="17" y="10" width="44" height="5"  fill="#fbc884"/>
-          <!-- HAIR right (dark brown) -->
-          <rect x="61" y="10" width="12" height="5"  fill="#7a3a28"/>
-          <!-- FACE main (skin) -->
-          <rect x="5"  y="15" width="68" height="10" fill="#fbc884"/>
-          <!-- LEFT EYE (dark) -->
-          <rect x="17" y="15" width="6"  height="6"  fill="#1a0500"/>
-          <!-- RIGHT EYE (dark) -->
-          <rect x="55" y="15" width="6"  height="6"  fill="#1a0500"/>
-          <!-- NOSE bump (darker skin) -->
-          <rect x="35" y="20" width="8"  height="5"  fill="#c8926a"/>
-          <!-- MUSTACHE left -->
-          <rect x="10" y="25" width="22" height="5"  fill="#7a3a28"/>
-          <!-- MUSTACHE right -->
-          <rect x="48" y="25" width="22" height="5"  fill="#7a3a28"/>
-          <!-- MUSTACHE centre gap (skin) -->
-          <rect x="32" y="25" width="16" height="5"  fill="#fbc884"/>
-          <!-- SHIRT (red) -->
-          <rect x="10" y="30" width="58" height="10" fill="#e52521"/>
-          <!-- OVERALLS BIB (blue, centred) -->
-          <rect x="27" y="30" width="24" height="5"  fill="#0492c4"/>
-          <!-- OVERALLS main body -->
-          <rect x="5"  y="40" width="68" height="15" fill="#0492c4"/>
-          <!-- LEFT BUTTON (gold) -->
-          <rect x="23" y="44" width="7"  height="7"  fill="#fbd000"/>
-          <!-- RIGHT BUTTON (gold) -->
-          <rect x="48" y="44" width="7"  height="7"  fill="#fbd000"/>
-          <!-- BELT (dark) -->
-          <rect x="5"  y="55" width="68" height="3"  fill="#1a0500"/>
-          <!-- LEFT LEG (red) -->
-          <rect x="5"  y="58" width="26" height="14" fill="#e52521"/>
-          <!-- RIGHT LEG (red) -->
-          <rect x="47" y="58" width="26" height="14" fill="#e52521"/>
-          <!-- LEFT SHOE (dark, extends wider) -->
-          <rect x="0"  y="72" width="32" height="6"  fill="#1a0500"/>
-          <!-- RIGHT SHOE (dark, extends wider) -->
-          <rect x="46" y="72" width="32" height="6"  fill="#1a0500"/>
-          <!-- SOLE HIGHLIGHT -->
-          <rect x="0"  y="78" width="32" height="2"  fill="#3a2010"/>
-          <rect x="46" y="78" width="32" height="2"  fill="#3a2010"/>
-        </svg>
-      </div>
+      <button class="ask-btn" data-ask type="button" aria-controls="askPanel" aria-expanded="false"><span class="ask-icon mascot-face mascot-face--sm" data-mascot="face" aria-hidden="true"></span><span class="ask-text">Ask AI</span></button>
 
-      <button class="ask-btn" data-ask type="button" aria-controls="askPanel" aria-expanded="false"><span class="ask-icon" aria-hidden="true">🤖</span><span class="ask-text">Ask AI</span></button>
+      <div class="rail-foot">
+        <div class="account-wrap">
+          <button class="account" data-open-settings aria-haspopup="dialog" title="Settings">
+            <span class="avatar">AS</span>
+            <span class="account-name">Ayush</span>
+          </button>
+        </div>
 
-      <div class="theme-switch" role="group" aria-label="Theme">
-        <button data-theme-set="light" type="button" aria-label="Use light theme" title="Light theme" aria-pressed="false"><span aria-hidden="true">☀</span></button>
-        <button data-theme-set="dark" type="button" aria-label="Use dark theme" title="Dark theme" aria-pressed="false"><span aria-hidden="true">☾</span></button>
-      </div>
-
-      <div class="account-wrap">
-        <button class="account" data-open-settings aria-haspopup="dialog">
-          <span class="avatar">AS</span>
-          <span class="account-name">Ayush</span>
-          <span class="account-caret" aria-hidden="true">⌄</span>
-        </button>
+        <div class="theme-switch" role="group" aria-label="Theme">
+          <button data-theme-set="light" type="button" aria-label="Use light theme" title="Light theme" aria-pressed="false"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
+          <button data-theme-set="dark" type="button" aria-label="Use dark theme" title="Dark theme" aria-pressed="false"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg></button>
+        </div>
       </div>
     </div>
   </aside>
@@ -110,7 +50,7 @@
     <!-- View: Conversation list -->
     <div class="ask-list-view" id="askListView">
       <header class="ask-panel-header">
-        <p class="kicker"><span class="ai-tag">AI</span> Ask AI</p>
+        <p class="ask-title"><span class="mascot-face mascot-face--sm" data-mascot="face" aria-hidden="true"></span><span><span class="ask-title-main">Ask AI</span><span class="ask-title-sub">with <span data-mascot-name>Pip</span></span></span></p>
         <div style="display:flex;gap:6px;align-items:center">
           <button class="ask-new-btn" id="askNewBtn" aria-label="New chat">New</button>
           <button class="ask-close-panel" id="askClosePanel" aria-label="Close Ask AI"><span aria-hidden="true">×</span><span class="ask-close-label">Close</span></button>
@@ -154,28 +94,45 @@
 
     <!-- ============ LEARNING ============ -->
     <section class="view" data-panel="learning">
-      <header class="view-head">
-        <div>
-          <h1>Learning</h1>
-          <p class="lede">Everything you've saved, watched and read — an archive that gets clearer as it grows.</p>
-        </div>
-      </header>
-
-      <!-- Learning insights strip -->
-      <div class="learn-insights" id="learnInsights" hidden>
-        <div class="li-stats" id="liStats">
-          <div class="li-stat" id="liStatTime"><span class="li-val">—</span><span class="li-lbl">Learning time this week</span></div>
-        </div>
-        <div class="li-chart" id="liChart" hidden>
-          <p class="kicker li-chart-kicker">This week</p>
-          <div class="li-bars" id="liBars"></div>
-        </div>
-        <p class="li-insight" id="liInsight" hidden></p>
+      <div class="stage-field scene">
+        <header class="view-head">
+          <div>
+            <h1 id="learnTitle">Learning</h1>
+            <p class="lede" id="learnLede">Everything you've saved, watched and read — an archive that gets clearer as it grows.</p>
+          </div>
+        </header>
+        <svg class="scene-land" viewBox="0 0 1344 210" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <path class="land-1" d="M0 110 C180 40 340 60 480 100 S800 140 960 72 S1240 36 1344 84 V210 H0Z"/>
+          <path class="land-2" d="M0 140 C220 96 420 112 620 140 S1020 160 1344 122 V210 H0Z"/>
+          <path class="land-3" d="M0 168 C300 154 700 162 1344 160 V210 H0Z"/>
+          <path class="land-edge" d="M0 168 C300 154 700 162 1344 160"/>
+        </svg>
+        <div class="week-run" id="weekRun" hidden></div>
       </div>
 
+      <div class="now-row">
+      <section class="continue-block" id="continueBlock" hidden aria-labelledby="continueHeading">
+        <p class="kicker" id="continueHeading">Continue learning</p>
+        <div class="res-grid" id="continueGrid"></div>
+      </section>
+        <section class="mascot-banner" id="learnMascot" aria-label="Your study recap">
+          <span class="mascot-face" data-mascot="full" aria-hidden="true"></span>
+          <div class="mascot-speech">
+            <p class="mascot-name"><span data-mascot-name>Pip</span> · your study buddy</p>
+            <p class="mascot-line" id="learnMascotLine">Squeak! Save a video or blog you want to learn and I'll keep track of your study time.</p>
+            <ul class="mascot-stats" id="learnMascotStats" hidden></ul>
+            <button class="mascot-ask" type="button" data-ask>Ask Pip a follow-up</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="trail-head" id="toLearnHeading" hidden>
+        <h2 class="trail-title">Your trail</h2>
+        <span class="trail-count" id="trailCount"></span>
+      </div>
       <div class="learn-controls">
         <div class="search">
-          <span aria-hidden="true">⌕</span>
+          <span class="search-ico" aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span>
           <input id="search" type="search" placeholder="Search your learning" aria-label="Search your learning" />
         </div>
         <div class="chips" data-filter-set="type" role="group" aria-label="Filter by source">
@@ -185,22 +142,9 @@
           <button class="chip" data-type="substack" aria-pressed="false">Newsletter</button>
           <button class="chip" data-type="pdf" aria-pressed="false">PDF</button>
         </div>
-        <div class="chips subtle" data-filter-set="topic" role="group" aria-label="Filter by topic">
-          <button class="chip on" data-topic="all" aria-pressed="true">All topics</button>
-          <button class="chip" data-topic="AI UX" aria-pressed="false">AI UX</button>
-          <button class="chip" data-topic="AI agents" aria-pressed="false">AI agents</button>
-          <button class="chip" data-topic="AI evaluation" aria-pressed="false">AI evaluation</button>
-          <button class="chip" data-topic="AI prototyping" aria-pressed="false">AI prototyping</button>
-          <button class="chip" data-topic="Product design" aria-pressed="false">Product design</button>
-        </div>
+        <div class="chips subtle" data-filter-set="topic" id="topicChips" role="group" aria-label="Filter by topic" hidden></div>
       </div>
 
-      <section class="continue-block" id="continueBlock" hidden aria-labelledby="continueHeading">
-        <p class="kicker" id="continueHeading">Continue learning</p>
-        <div class="res-grid" id="continueGrid"></div>
-      </section>
-
-      <p class="kicker library-kicker" id="toLearnHeading" hidden>To learn</p>
       <div class="res-grid" id="resourceGrid"></div>
       <p class="empty-note" id="emptyNote" hidden>Nothing here matches those filters.</p>
       <p class="library-done-note" id="libraryDoneNote" hidden></p>
@@ -217,7 +161,7 @@
 
       <div class="learn-controls">
         <div class="search">
-          <span aria-hidden="true">⌕</span>
+          <span class="search-ico" aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span>
           <input id="historySearch" type="search" placeholder="Search titles and notes" aria-label="Search history" />
         </div>
         <div class="chips subtle" id="historyTypeChips" role="group" aria-label="Filter history by source">
@@ -241,7 +185,6 @@
           <h1>Discover</h1>
           <p class="lede">What to learn next, and where you want to go.</p>
         </div>
-        <button class="personalize-btn" type="button" data-open-personalize>Personalize</button>
       </header>
 
       <!-- Sub-tab bar -->
@@ -252,14 +195,29 @@
 
       <!-- For You tab -->
       <div class="discover-tab-panel" data-tab-panel="foryou" id="tabForyou" role="tabpanel" aria-labelledby="tabBtnForyou">
+        <section class="mission-card" id="missionCard" hidden aria-labelledby="missionHeading">
+          <span class="mascot-face mascot-face--lg" data-mascot="full" aria-hidden="true"></span>
+          <div class="mission-body">
+            <p class="mission-kicker"><span data-mascot-name>Pip</span> has a mission for you</p>
+            <h2 class="mission-title" id="missionHeading"></h2>
+            <p class="mission-why" id="missionWhy"></p>
+            <div class="mission-actions">
+              <button class="btn-primary" type="button" id="missionStart">Accept mission</button>
+              <button class="btn-ghost" type="button" id="missionNext">Another mission</button>
+            </div>
+          </div>
+          <p class="mission-reward" id="missionReward" aria-hidden="true" hidden></p>
+        </section>
+
         <section class="block discover-recs-block">
           <div class="discover-recs-banner">
             <p class="kicker"><span class="ai-tag">AI</span> Recommended for you</p>
             <p class="ai-rec-summary" id="aiRecSummary"></p>
+            <button class="linkish" data-ask-q="Why are you recommending these?" data-ask>Ask AI why these</button>
           </div>
           <div class="learn-controls discover-controls">
             <label class="search" for="discoverSearch">
-              <span aria-hidden="true">⌕</span>
+              <span class="search-ico" aria-hidden="true"><svg class="ln-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span>
               <input id="discoverSearch" type="search" placeholder="Search suggestions" aria-label="Search suggested resources" />
             </label>
             <div class="chips discover-filters" data-filter-set="type" role="group" aria-label="Filter recommendations by type">
@@ -271,7 +229,6 @@
             </div>
           </div>
           <div class="card-grid" id="aiRecGrid"></div>
-          <button class="linkish" data-ask-q="Why are you recommending these?" data-ask>Ask AI why these</button>
         </section>
 
         <section class="block" id="emergingBlock" hidden>
@@ -330,6 +287,80 @@
         <div class="card-grid" id="goalRecsGrid"></div>
         <button class="linkish" data-ask-q="How do these recommendations connect to my goal?" data-ask>Ask AI about these</button>
       </section>
+    </section>
+
+    <!-- ============ CONTENT DETAIL ============ -->
+    <section class="view item-view" data-panel="item" hidden aria-labelledby="detailTitle">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="#learning" id="crumbFrom">Learning</a></li>
+          <li><span id="crumbType">Video</span></li>
+          <li aria-current="page"><span id="crumbTitle"></span></li>
+        </ol>
+      </nav>
+
+      <header class="item-head">
+        <p class="detail-type-tag" id="detailKicker"></p>
+        <h1 class="detail-title" id="detailTitle"></h1>
+        <p class="detail-meta" id="detailMeta"></p>
+        <div class="item-cta">
+          <a class="btn-primary detail-open-btn" id="detailOpen" href="#" target="_blank" rel="noopener noreferrer">Open source</a>
+          <button class="btn-ai detail-ask-btn" id="detailAskBtn" type="button" aria-controls="askPanel">Ask AI about this</button>
+          <button class="detail-done-btn" id="detailDoneBtn" type="button" aria-pressed="false" hidden>Mark as done</button>
+        </div>
+      </header>
+
+      <div class="item-layout">
+        <div class="item-main">
+          <div class="item-player" id="detailPlayer" hidden></div>
+          <div class="detail-thumbnail" id="detailThumbnail" hidden>
+            <img id="detailThumbnailImage" alt="" />
+          </div>
+
+          <section class="item-section" id="detailSummaryBlock">
+            <h2 class="item-h">About this</h2>
+            <p class="detail-summary" id="detailSummary"></p>
+            <div class="detail-topics" id="detailTopics"></div>
+          </section>
+
+          <section class="item-section" id="detailWhyBlock" hidden>
+            <h2 class="item-h">Why this is recommended</h2>
+            <p class="detail-why-text" id="detailWhy"></p>
+          </section>
+
+          <section class="item-section" id="detailCoversBlock" hidden>
+            <h2 class="item-h">What it covers</h2>
+            <ul class="detail-covers" id="detailCovers"></ul>
+          </section>
+
+          <div class="detail-rec-actions" id="detailRecActions" hidden>
+            <button class="btn-primary detail-rec-save" id="detailRecSave" type="button">Save to my library</button>
+            <button class="detail-delete-btn detail-rec-dismiss" id="detailRecDismiss" type="button">Not interested — show less like this</button>
+          </div>
+
+          <section class="item-section" id="detailRelatedWrap" hidden>
+            <h2 class="item-h">Related in your library</h2>
+            <div class="detail-related-list" id="detailRelatedList"></div>
+          </section>
+
+          <button class="detail-delete-btn" id="detailDelete" type="button" hidden>Delete from my library</button>
+        </div>
+
+        <aside class="item-notes" id="detailNoteBlock" hidden aria-labelledby="notesHeading">
+          <div class="item-notes-inner">
+            <h2 class="item-h" id="notesHeading">Your notes</h2>
+            <p class="notes-hint">One point per note. Notes are private and help Ask AI and recommendations.</p>
+            <form class="note-add" id="noteAddForm">
+              <label class="sr-only" for="noteInput">Add a note</label>
+              <textarea id="noteInput" rows="2" maxlength="600" placeholder="Jot down a key point…"></textarea>
+              <button type="submit" class="btn-primary">Add note</button>
+            </form>
+            <ul class="sticky-notes" id="stickyNotes" aria-label="Notes"></ul>
+            <p class="notes-empty" id="notesEmpty">No notes yet. Add the first thing that stood out.</p>
+            <p class="detail-note-status" id="detailNoteStatus" role="status" aria-live="polite"></p>
+          </div>
+        </aside>
+      </div>
     </section>
 
   </main>
@@ -403,82 +434,17 @@
   </div>
 </dialog>
 
-<!-- ============ RESOURCE DETAIL ============ -->
-<dialog class="sheet detail-dialog" aria-labelledby="detailTitle">
-  <button class="sheet-close" aria-label="Close resource detail">×</button>
-  <div class="sheet-step detail-scroll">
 
-    <!-- 1. Identity: type tag · source, title, meta -->
-    <p class="detail-type-tag" id="detailKicker"></p>
-    <h2 class="detail-title" id="detailTitle"></h2>
-    <p class="detail-meta" id="detailMeta"></p>
-
-    <div class="detail-thumbnail" id="detailThumbnail" hidden>
-      <img id="detailThumbnailImage" alt="" />
-      <span class="detail-thumbnail-play" aria-hidden="true">▶</span>
-    </div>
-
-    <!-- 2. Summary — always shown, loading state if not ready -->
-    <div class="detail-summary-block" id="detailSummaryBlock">
-      <p class="detail-summary-label">Summary</p>
-      <p class="detail-summary" id="detailSummary"></p>
-    </div>
-
-    <!-- 2b. Personal note — one free-text note per resource, autosaved -->
-    <div class="detail-note-block" id="detailNoteBlock" hidden>
-      <label class="detail-summary-label" for="detailNote">Your notes</label>
-      <textarea class="detail-note" id="detailNote" rows="4" maxlength="20000" placeholder="What stood out? What will you try? Notes are private and help Ask AI and recommendations."></textarea>
-      <p class="detail-note-status" id="detailNoteStatus" role="status" aria-live="polite"></p>
-    </div>
-
-    <!-- 3. Topics / content tags -->
-    <div class="detail-topics" id="detailTopics"></div>
-
-    <!-- 4. Why AI recommended this — only for rec cards -->
-    <div class="detail-why-block" id="detailWhyBlock" hidden>
-      <p class="kicker">Why this is recommended</p>
-      <p class="detail-why-text" id="detailWhy"></p>
-    </div>
-
-    <!-- 5. Key takeaways — only when available -->
-    <div id="detailCoversBlock" hidden>
-      <p class="kicker">What it covers</p>
-      <ul class="detail-covers" id="detailCovers"></ul>
-    </div>
-
-    <!-- 6. Destructive action -->
-    <button class="detail-delete-btn" id="detailDelete" hidden>Delete this resource</button>
-    <div class="detail-rec-actions" id="detailRecActions" hidden>
-      <button class="detail-rec-save" id="detailRecSave" type="button">Save to my library</button>
-      <button class="detail-delete-btn detail-rec-dismiss" id="detailRecDismiss" type="button">Not interested — show less like this</button>
-    </div>
-
-    <!-- 7. Related in library -->
-    <div id="detailRelatedWrap" hidden>
-      <p class="kicker detail-related-kicker">Related in your library</p>
-      <div class="detail-related-list" id="detailRelatedList"></div>
-    </div>
-
-  </div>
-  <!-- Persistent action footer: never hidden below the scroll area. -->
-  <div class="detail-actions">
-    <a class="detail-open-btn" id="detailOpen" href="#" target="_blank" rel="noopener noreferrer">Open source</a>
-    <button class="detail-ask-btn" id="detailAskBtn">Ask AI about this</button>
-    <button class="detail-done-btn" id="detailDoneBtn" type="button" aria-pressed="false" hidden>Mark as done</button>
-  </div>
-</dialog>
-
-<!-- ============ WELCOME ============ -->
+<!-- ============ WELCOME / ONBOARDING ============ -->
 <dialog class="welcome-dialog" aria-labelledby="welcomeHeading">
-  <div class="welcome-art" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="welcome-art" aria-hidden="true"><span class="mascot-face mascot-face--xl" data-mascot="full"></span></div>
   <div class="welcome-copy">
-    <p class="kicker">Learning Engine</p>
-    <h2 id="welcomeHeading">Your first learning<br>session starts here.</h2>
-    <p>Paste one video, article, newsletter, or PDF you want to study. We’ll turn it into a clear summary, topics, and a place to continue from.</p>
-    <button class="btn-primary wide" data-welcome-add>Add your first resource</button>
-    <button class="welcome-secondary" data-welcome-personalize>Tell us what you want to learn first</button>
+    <p class="kicker">Welcome to Learning Engine</p>
+    <h2 id="welcomeHeading">Hi, I'm <span data-mascot-name>Pip</span>.<br>Let's set up your learning.</h2>
+    <p>Tell me what you want to learn and how you like to learn it. I'll use it to pick missions in Discover and tune Ask AI. It takes about a minute, and you can change it later in Settings.</p>
+    <button class="btn-primary wide" data-welcome-personalize>Personalize my learning</button>
+    <button class="welcome-secondary" data-welcome-add>Skip — add my first resource</button>
     <button class="welcome-secondary" data-welcome-dismiss>Look around first</button>
-    <small>You're in control. Learning Engine describes activity in your library — not your expertise.</small>
   </div>
 </dialog>
 
@@ -502,6 +468,7 @@
     <div class="pz-progress" aria-hidden="true"><span id="pzProgressBar"></span></div>
     <p class="kicker" id="pzStepLabel">Step 1 of 5</p>
     <h2 id="pzHeading" class="sm">Personalize your learning</h2>
+    <p class="sheet-lede pz-onboarding-note" id="pzOnboardingNote" hidden>Step through a few questions. You can change any of this later in Settings → Personalization.</p>
 
     <!-- 1. About you -->
     <section class="pz-step" data-pz-step="1">
@@ -647,6 +614,7 @@
       <div>
         <p class="settings-section-title">Personalization</p>
         <p class="setting-hint" id="personalizeSummary">Tell us what you want to learn so Discover and Ask AI fit you.</p>
+        <p class="setting-hint">Opens the same questions you answered during onboarding.</p>
       </div>
       <button class="profile-save" type="button" data-open-personalize>Edit personalization</button>
     </div>
@@ -665,9 +633,9 @@
         <p class="setting-label">Interface style</p>
         <div class="setting-ui-mode" role="group" aria-label="UI style">
           <button data-ui-set="classic" type="button" aria-pressed="false">Classic</button>
-          <button data-ui-set="mario" type="button" aria-pressed="false">Mario ★</button>
+          <button data-ui-set="trail" type="button" aria-pressed="false">Trail</button>
         </div>
-        <p class="setting-hint">Mario mode uses a pixel-retro aesthetic throughout.</p>
+        <p class="setting-hint">Trail draws your week as stepping stones toward a weekly goal flag, and your saved things as stops along the way.</p>
       </div>
     </div>
 
@@ -679,6 +647,6 @@
 </dialog>
 
 <div class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-<script src="./app.js?v=18"></script>
+<script src="./app.js?v=24"></script>
 </body>
 </html>
