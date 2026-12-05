@@ -1025,12 +1025,11 @@ async function openSettings() {
   }
   if (profileResult.status === 'fulfilled') {
     const { data: profile } = profileResult.value;
-    $('#profileIndustry').value = profile.industry || '';
-    $('#profileLearningIntent').value = profile.learning_intent || '';
-    $('#profileInterests').value = Array.isArray(profile.interests) ? profile.interests.join(', ') : '';
-    $('#profileApps').value = Array.isArray(profile.preferred_apps) ? profile.preferred_apps.join(', ') : '';
+    const topics = profile.learning_questionnaire?.topics?.length ? profile.learning_questionnaire.topics : (profile.interests || []);
+    $('#personalizeSummary').textContent = profile.learning_intent || topics.length
+      ? `Learning: ${[profile.learning_intent, topics.slice(0, 5).join(', ')].filter(Boolean).join(' — ')}`
+      : 'Tell us what you want to learn so Discover and Ask AI fit you.';
   }
-  $('#profileSaveStatus').textContent = '';
   settingsDialog.showModal();
 }
 
@@ -1065,33 +1064,253 @@ function commaList(value, limit = 12) {
   return [...new Set(String(value || '').split(',').map(item => item.trim()).filter(Boolean))].slice(0, limit);
 }
 
-$('#learningProfileForm')?.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type="submit"]');
-  const status = $('#profileSaveStatus');
-  const payload = {
-    industry: $('#profileIndustry').value.trim(),
-    learning_intent: $('#profileLearningIntent').value.trim(),
-    interests: commaList($('#profileInterests').value),
-    preferred_apps: commaList($('#profileApps').value),
-  };
-  submit.disabled = true;
-  status.textContent = 'Saving…';
-  try {
-    await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify(payload) });
-    status.textContent = 'Saved. Future discovery and goals will use this profile.';
-    toast('Learning profile saved');
-  } catch {
-    status.textContent = 'Could not save your learning profile. Try again.';
-  } finally {
-    submit.disabled = false;
-  }
-});
-
 $('#settingsSignout')?.addEventListener('click', () => {
   apiFetch('/api/auth/signout', { method: 'POST' })
     .finally(() => { window.location.assign('/#learning'); });
+});
+
+/* ---------- Personalize (guided questionnaire + taste samples) ---------- */
+const pzDialog = $('.personalize-dialog');
+const PZ_STEPS = 5;
+const PZ_TITLES = ['About you', 'What you want to learn', 'How you like to learn', 'Examples & trends', 'Review'];
+const PZ_LABELS = {
+  level: { beginner: 'New to it', intermediate: 'Some experience', advanced: 'Advanced' },
+  outcome: { job_skills: 'Skills for my current job', career_switch: 'Switching careers', build_project: 'Building something', curiosity: 'Curiosity' },
+  depth: { quick: 'Quick overviews', balanced: 'A mix', deep: 'Deep dives' },
+  formats: { video: 'Videos', article: 'Articles & blogs', newsletter: 'Newsletters', pdf: 'Papers & PDFs' },
+};
+let _pz = null;
+
+function pzRenderChoices() {
+  $$('[data-pz-single]', pzDialog).forEach(group => {
+    const key = group.dataset.pzSingle;
+    $$('.chip', group).forEach(c => { const on = _pz[key] === c.dataset.value; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+  });
+  $$('[data-pz-multi]', pzDialog).forEach(group => {
+    const key = group.dataset.pzMulti;
+    $$('.chip', group).forEach(c => { const on = _pz[key].includes(c.dataset.value); c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+  });
+  $('#pzTopics').innerHTML = _pz.topicOptions.length
+    ? _pz.topicOptions.map(t => {
+        const on = _pz.topics.includes(t);
+        return `<button type="button" class="chip${on ? ' on' : ''}" data-pz-topic="${esc(t)}" aria-pressed="${on}">${esc(t)}</button>`;
+      }).join('')
+    : '<p class="setting-hint">Describe your goal above and tap “Suggest topics”, or add your own.</p>';
+}
+
+function pzRenderSeeds() {
+  const list = $('#pzSeeds');
+  const kindLabel = { blog: 'Article', video: 'Video', trend_source: 'Trend source', trend_keyword: 'Trend' };
+  list.innerHTML = _pz.seeds.map(sd => `
+    <li class="pz-seed${sd.status === 'failed' ? ' pz-seed--failed' : ''}">
+      <span class="pz-seed-kind">${esc(kindLabel[sd.kind] || sd.kind)}</span>
+      <span class="pz-seed-body">
+        <span class="pz-seed-label">${esc(sd.label)}</span>
+        ${sd.status === 'processing' ? '<span class="pz-seed-topics">Analyzing…</span>'
+          : sd.status === 'failed' ? '<span class="pz-seed-topics">Couldn’t read this link — it will still be used as a hint.</span>'
+          : sd.kind !== 'trend_keyword' && sd.topics.length ? `<span class="pz-seed-topics">${sd.topics.map(esc).join(' · ')}</span>` : ''}
+      </span>
+      ${sd.id ? `<button type="button" class="pz-seed-remove" data-pz-seed-remove="${esc(sd.id)}" aria-label="Remove ${esc(sd.label)}">×</button>` : ''}
+    </li>`).join('');
+}
+
+function pzShowStep(n) {
+  _pz.step = n;
+  $$('.pz-step', pzDialog).forEach(sec => { sec.hidden = +sec.dataset.pzStep !== n; });
+  $('#pzStepLabel').textContent = `Step ${n} of ${PZ_STEPS} · ${PZ_TITLES[n - 1]}`;
+  $('#pzProgressBar').style.width = `${(n / PZ_STEPS) * 100}%`;
+  $('#pzBack').hidden = n === 1;
+  $('#pzNext').textContent = n === PZ_STEPS ? 'Save personalization' : 'Next';
+  $('#pzStatus').textContent = '';
+  if (n === PZ_STEPS) pzRenderReview();
+  const first = $(`.pz-step[data-pz-step="${n}"] input, .pz-step[data-pz-step="${n}"] textarea, .pz-step[data-pz-step="${n}"] button`, pzDialog);
+  setTimeout(() => first?.focus(), 40);
+}
+
+function pzRenderReview() {
+  const rows = [
+    ['Role', _pz.industry],
+    ['Level', PZ_LABELS.level[_pz.level]],
+    ['Goal', _pz.intent],
+    ['Topics', _pz.topics.join(', ')],
+    ['Learning for', PZ_LABELS.outcome[_pz.outcome]],
+    ['Formats', _pz.formats.map(f => PZ_LABELS.formats[f]).join(', ')],
+    ['Depth', PZ_LABELS.depth[_pz.depth]],
+    ['Time', `${_pz.hours} hours / week`],
+    ['Examples & trends', _pz.seeds.map(sd => sd.label).join(', ')],
+  ];
+  $('#pzReview').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v ? esc(v) : '<span class="pz-empty">Not set</span>'}</dd>`).join('');
+}
+
+function pzCollect() {
+  _pz.industry = $('#pzIndustry').value.trim();
+  _pz.intent = $('#pzIntent').value.trim();
+  _pz.hours = Math.max(0, Math.min(40, parseInt($('#pzHours').value, 10) || 0));
+  _pz.apps = commaList($('#pzApps').value);
+}
+
+async function openPersonalize() {
+  if (!pzDialog) return;
+  dismissWelcome();
+  _pz = { step: 1, level: null, outcome: null, depth: null, formats: [], topics: [], topicOptions: [], seeds: [], industry: '', intent: '', hours: 5, apps: [] };
+  const [profileRes, seedsRes, prefsRes] = await Promise.allSettled([
+    apiFetch('/api/profile'), apiFetch('/api/profile/seeds'), apiFetch('/api/preferences'),
+  ]);
+  if (profileRes.status === 'fulfilled') {
+    const p = profileRes.value.data;
+    const q = p.learning_questionnaire || {};
+    Object.assign(_pz, {
+      industry: p.industry || '', intent: p.learning_intent || '', apps: p.preferred_apps || [],
+      level: q.level || null, outcome: q.outcome || null, depth: q.depth || null,
+      formats: Array.isArray(q.formats) ? q.formats : [],
+      topics: Array.isArray(q.topics) && q.topics.length ? q.topics : (Array.isArray(p.interests) ? p.interests.slice(0, 8) : []),
+    });
+    _pz.topicOptions = [..._pz.topics];
+  }
+  if (seedsRes.status === 'fulfilled') _pz.seeds = seedsRes.value.data;
+  if (prefsRes.status === 'fulfilled') _pz.hours = Math.round((prefsRes.value.data.weekly_target_minutes ?? 300) / 60);
+  $('#pzIndustry').value = _pz.industry;
+  $('#pzIntent').value = _pz.intent;
+  $('#pzHours').value = _pz.hours;
+  $('#pzApps').value = _pz.apps.join(', ');
+  $('#pzSeedError').hidden = true;
+  pzRenderChoices();
+  pzRenderSeeds();
+  if (settingsDialog?.open) settingsDialog.close();
+  pzDialog.showModal();
+  pzShowStep(1);
+}
+
+async function pzAddSeed(payload, input) {
+  const err = $('#pzSeedError');
+  err.hidden = true;
+  const temp = { id: null, kind: payload.kind, label: payload.label || payload.url, topics: [], status: 'processing' };
+  _pz.seeds.unshift(temp);
+  pzRenderSeeds();
+  input.value = '';
+  try {
+    const { data } = await apiFetch('/api/profile/seeds', { method: 'POST', body: JSON.stringify(payload) });
+    _pz.seeds[_pz.seeds.indexOf(temp)] = data;
+    // Topics from samples become optional focus topics too.
+    for (const t of data.kind === 'trend_keyword' ? [] : data.topics) if (!_pz.topicOptions.includes(t)) _pz.topicOptions.push(t);
+  } catch (e) {
+    _pz.seeds = _pz.seeds.filter(x => x !== temp);
+    err.textContent = e.message || 'Could not add that';
+    err.hidden = false;
+  }
+  pzRenderSeeds();
+  pzRenderChoices();
+}
+
+$$('[data-open-personalize], [data-welcome-personalize]').forEach(b => b.addEventListener('click', openPersonalize));
+
+pzDialog?.addEventListener('click', (e) => {
+  const single = e.target.closest('[data-pz-single] .chip');
+  if (single) { const key = single.parentElement.dataset.pzSingle; _pz[key] = _pz[key] === single.dataset.value ? null : single.dataset.value; pzRenderChoices(); return; }
+  const multi = e.target.closest('[data-pz-multi] .chip');
+  if (multi) {
+    const key = multi.parentElement.dataset.pzMulti, v = multi.dataset.value;
+    _pz[key] = _pz[key].includes(v) ? _pz[key].filter(x => x !== v) : [..._pz[key], v];
+    pzRenderChoices(); return;
+  }
+  const topic = e.target.closest('[data-pz-topic]');
+  if (topic) {
+    const t = topic.dataset.pzTopic;
+    _pz.topics = _pz.topics.includes(t) ? _pz.topics.filter(x => x !== t) : [..._pz.topics, t].slice(0, 15);
+    pzRenderChoices(); return;
+  }
+  const remove = e.target.closest('[data-pz-seed-remove]');
+  if (remove) {
+    const id = remove.dataset.pzSeedRemove;
+    apiFetch(`/api/profile/seeds/${id}`, { method: 'DELETE' })
+      .then(() => { _pz.seeds = _pz.seeds.filter(x => x.id !== id); pzRenderSeeds(); })
+      .catch(() => toast('Could not remove — try again'));
+  }
+});
+
+$('#pzSuggestBtn')?.addEventListener('click', async () => {
+  pzCollect();
+  const btn = $('#pzSuggestBtn');
+  if (!_pz.intent) { $('#pzIntent').focus(); return; }
+  btn.disabled = true; btn.textContent = 'Thinking…';
+  try {
+    const { data } = await apiFetch('/api/profile/suggest-topics', {
+      method: 'POST', body: JSON.stringify({ learning_intent: _pz.intent, industry: _pz.industry, level: _pz.level }),
+    });
+    for (const t of data.topics) if (!_pz.topicOptions.includes(t)) _pz.topicOptions.push(t);
+    _pz.topics = [...new Set([..._pz.topics, ...data.topics])].slice(0, 15);
+    pzRenderChoices();
+  } catch { toast('Could not suggest topics right now'); }
+  btn.disabled = false; btn.textContent = '✦ Suggest topics from this';
+});
+
+function pzAddTopic() {
+  const input = $('#pzTopicInput');
+  const t = input.value.trim().slice(0, 60);
+  if (!t) return;
+  if (!_pz.topicOptions.includes(t)) _pz.topicOptions.push(t);
+  if (!_pz.topics.includes(t)) _pz.topics.push(t);
+  input.value = '';
+  pzRenderChoices();
+}
+$('#pzTopicAdd')?.addEventListener('click', pzAddTopic);
+$('#pzTopicInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pzAddTopic(); } });
+
+function pzAddSample() {
+  const input = $('#pzSampleUrl');
+  const url = input.value.trim();
+  if (!url) return;
+  const kind = /youtube\.com|youtu\.be|vimeo\.com/i.test(url) ? 'video' : 'blog';
+  pzAddSeed({ kind, url }, input);
+}
+function pzAddTrend() {
+  const input = $('#pzTrendInput');
+  const v = input.value.trim();
+  if (!v) return;
+  pzAddSeed(/^https?:\/\//i.test(v) ? { kind: 'trend_source', url: v } : { kind: 'trend_keyword', label: v }, input);
+}
+$('#pzSampleAdd')?.addEventListener('click', pzAddSample);
+$('#pzTrendAdd')?.addEventListener('click', pzAddTrend);
+$('#pzSampleUrl')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pzAddSample(); } });
+$('#pzTrendInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pzAddTrend(); } });
+
+$('#pzBack')?.addEventListener('click', () => { pzCollect(); pzShowStep(Math.max(1, _pz.step - 1)); });
+
+$('#pzForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  pzCollect();
+  if (_pz.step < PZ_STEPS) { pzShowStep(_pz.step + 1); return; }
+  const btn = $('#pzNext');
+  const status = $('#pzStatus');
+  btn.disabled = true;
+  status.textContent = 'Saving…';
+  try {
+    await Promise.all([
+      apiFetch('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          industry: _pz.industry,
+          learning_intent: _pz.intent,
+          interests: _pz.topics,
+          preferred_apps: _pz.apps,
+          learning_questionnaire: { level: _pz.level, outcome: _pz.outcome, formats: _pz.formats, depth: _pz.depth, topics: _pz.topics },
+        }),
+      }),
+      apiFetch('/api/preferences', { method: 'PATCH', body: JSON.stringify({ weekly_target_minutes: _pz.hours * 60 }) }),
+    ]);
+    _prefs = { ..._prefs, weekly_target_minutes: _pz.hours * 60 };
+    status.textContent = 'Saved. Refreshing your recommendations…';
+    // Recommendations follow the new profile right away rather than at the weekly refresh.
+    apiFetch('/api/recommendations/refresh', { method: 'POST', body: JSON.stringify({ force: true }) })
+      .then(({ data }) => { _allRecs = data || []; renderDiscover(); })
+      .catch(() => {});
+    pzDialog.close();
+    toast('Personalization saved — Discover is updating');
+  } catch (err) {
+    status.textContent = 'Could not save. Try again.';
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 /* ---------- toast ---------- */
