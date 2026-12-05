@@ -23,6 +23,7 @@
     <nav class="nav" aria-label="Primary">
       <a href="#learning" data-view="learning"><span class="nav-ico">📚</span> <span class="nav-label">Learning</span></a>
       <a href="#discover" data-view="discover"><span class="nav-ico">🗺</span> <span class="nav-label">Discover</span></a>
+      <a href="#history" data-view="history"><span class="nav-ico">✓</span> <span class="nav-label">History</span></a>
     </nav>
 
     <div class="rail-bottom">
@@ -194,8 +195,43 @@
         </div>
       </div>
 
+      <section class="continue-block" id="continueBlock" hidden aria-labelledby="continueHeading">
+        <p class="kicker" id="continueHeading">Continue learning</p>
+        <div class="res-grid" id="continueGrid"></div>
+      </section>
+
+      <p class="kicker library-kicker" id="toLearnHeading" hidden>To learn</p>
       <div class="res-grid" id="resourceGrid"></div>
       <p class="empty-note" id="emptyNote" hidden>Nothing here matches those filters.</p>
+      <p class="library-done-note" id="libraryDoneNote" hidden></p>
+    </section>
+
+    <!-- ============ HISTORY ============ -->
+    <section class="view" data-panel="history" hidden>
+      <header class="view-head">
+        <div>
+          <h1>History</h1>
+          <p class="lede">Everything you've finished watching or reading, newest first — with your notes, ready to revisit.</p>
+        </div>
+      </header>
+
+      <div class="learn-controls">
+        <div class="search">
+          <span aria-hidden="true">⌕</span>
+          <input id="historySearch" type="search" placeholder="Search titles and notes" aria-label="Search history" />
+        </div>
+        <div class="chips" id="historyTypeChips" role="group" aria-label="Filter history by source">
+          <button class="chip on" data-history-type="all" aria-pressed="true">All</button>
+          <button class="chip" data-history-type="youtube" aria-pressed="false">Video</button>
+          <button class="chip" data-history-type="article" aria-pressed="false">Article</button>
+          <button class="chip" data-history-type="substack" aria-pressed="false">Newsletter</button>
+          <button class="chip" data-history-type="pdf" aria-pressed="false">PDF</button>
+        </div>
+      </div>
+
+      <div class="history-list" id="historyList" aria-live="polite"></div>
+      <p class="empty-note" id="historyEmpty" hidden>Nothing finished yet. Open something from Learning and tap <strong>Mark as done</strong> when you've finished it.</p>
+      <button class="history-more" id="historyMore" type="button" hidden>Load more</button>
     </section>
 
     <!-- ============ DISCOVER ============ -->
@@ -387,6 +423,13 @@
       <p class="detail-summary" id="detailSummary"></p>
     </div>
 
+    <!-- 2b. Personal note — one free-text note per resource, autosaved -->
+    <div class="detail-note-block" id="detailNoteBlock" hidden>
+      <label class="detail-summary-label" for="detailNote">Your notes</label>
+      <textarea class="detail-note" id="detailNote" rows="4" maxlength="20000" placeholder="What stood out? What will you try? Notes are private and help Ask AI and recommendations."></textarea>
+      <p class="detail-note-status" id="detailNoteStatus" role="status" aria-live="polite"></p>
+    </div>
+
     <!-- 3. Topics / content tags -->
     <div class="detail-topics" id="detailTopics"></div>
 
@@ -416,6 +459,7 @@
   <div class="detail-actions">
     <a class="detail-open-btn" id="detailOpen" href="#" target="_blank" rel="noopener noreferrer">Open source</a>
     <button class="detail-ask-btn" id="detailAskBtn">Ask AI about this</button>
+    <button class="detail-done-btn" id="detailDoneBtn" type="button" aria-pressed="false" hidden>Mark as done</button>
   </div>
 </dialog>
 

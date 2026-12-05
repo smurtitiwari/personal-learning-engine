@@ -45,9 +45,21 @@ function mapResource(r, topics = []) {
     creator_name: r.creator_name ?? '',
     added_at: r.saved_at,
     completed_at: r.completed_at ?? null,
+    last_opened_at: r.last_opened_at ?? null,
+    time_spent_seconds: r.time_spent_seconds ?? 0,
+    note: r.user_note ?? '',
+    note_updated_at: r.user_note_updated_at ?? null,
     updated_at: r.updated_at,
   };
 }
+
+// Library listing never needs the full extracted text or transcript.
+const LIST_COLUMNS = [
+  'id', 'url', 'title', 'source', 'source_type', 'creator_name', 'thumbnail_url',
+  'duration_seconds', 'reading_time_minutes', 'page_count', 'saved_at', 'ai_summary',
+  'ai_key_takeaways', 'processing_status', 'progress_percentage', 'completed_at',
+  'last_opened_at', 'time_spent_seconds', 'user_note', 'user_note_updated_at', 'updated_at',
+].join(', ');
 
 // GET /api/resources
 router.get('/', async (req, res, next) => {
@@ -57,7 +69,7 @@ router.get('/', async (req, res, next) => {
 
     let query = supabase
       .from('resources')
-      .select('*')
+      .select(LIST_COLUMNS)
       .eq('user_id', userId)
       .is('deleted_at', null)
       .order('saved_at', { ascending: false })
@@ -251,6 +263,70 @@ router.post('/:id/complete', async (req, res, next) => {
     });
 
     res.json({ data: { id: data.id, completed_at: data.completed_at } });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/resources/:id/complete — undo "mark as done"
+router.delete('/:id/complete', async (req, res, next) => {
+  try {
+    const userId = await getUserId(req);
+    const { data, error } = await supabase
+      .from('resources')
+      .update({ completed_at: null, progress_percentage: 0 })
+      .eq('id', req.params.id)
+      .eq('user_id', userId)
+      .select('id')
+      .single();
+
+    if (error || !data) throw createError('Resource not found', 404);
+
+    await supabase.from('activity_events').insert({
+      user_id: userId,
+      resource_id: req.params.id,
+      event_type: 'marked_unconsumed',
+    });
+
+    res.json({ data: { id: data.id, completed_at: null } });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/resources/:id/note — one free-text note per resource; empty clears it
+router.put('/:id/note', async (req, res, next) => {
+  try {
+    const userId = await getUserId(req);
+    const raw = req.body?.note;
+    if (raw != null && typeof raw !== 'string') throw createError('note must be a string', 400);
+    const note = (raw ?? '').trim().slice(0, 20000);
+
+    const { data: existing } = await supabase
+      .from('resources')
+      .select('id, user_note')
+      .eq('id', req.params.id)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .single();
+    if (!existing) throw createError('Resource not found', 404);
+
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('resources')
+      .update({ user_note: note || null, user_note_updated_at: note ? now : null })
+      .eq('id', req.params.id)
+      .eq('user_id', userId)
+      .select('id, user_note, user_note_updated_at')
+      .single();
+    if (error || !data) throw createError(error?.message ?? 'Failed to save note', 500);
+
+    // Writing a note is a strong engagement signal; log it once per note.
+    if (note && !existing.user_note) {
+      await supabase.from('activity_events').insert({
+        user_id: userId,
+        resource_id: req.params.id,
+        event_type: 'note_added',
+      });
+    }
+
+    res.json({ data: { id: data.id, note: data.user_note ?? '', note_updated_at: data.user_note_updated_at } });
   } catch (err) { next(err); }
 });
 

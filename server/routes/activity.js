@@ -43,6 +43,20 @@ router.post('/', async (req, res, next) => {
       .select().single();
 
     if (error) throw createError(error.message, 500);
+
+    // Keep per-resource consumption stats current for Library ordering and History.
+    if (resource_id && (event_type === 'opened' || event_type === 'progressed')) {
+      const { data: r } = await supabase.from('resources')
+        .select('time_spent_seconds').eq('id', resource_id).eq('user_id', userId).maybeSingle();
+      if (r) {
+        const extra = Math.max(0, Math.min(Number(duration_seconds) || 0, 6 * 3600));
+        await supabase.from('resources').update({
+          last_opened_at: new Date().toISOString(),
+          time_spent_seconds: (r.time_spent_seconds ?? 0) + extra,
+        }).eq('id', resource_id).eq('user_id', userId);
+      }
+    }
+
     res.status(201).json({ data: { id: data.id, event_type: data.event_type, timestamp: data.created_at } });
   } catch (err) { next(err); }
 });

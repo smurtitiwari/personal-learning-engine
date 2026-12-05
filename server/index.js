@@ -18,6 +18,7 @@ import trendsRouter from './routes/trends.js';
 import askRouter from './routes/ask.js';
 import processResourceRouter from './routes/process-resource.js';
 import authRouter from './routes/auth.js';
+import historyRouter from './routes/history.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
@@ -52,6 +53,7 @@ app.use('/api/recommendations', recommendationsRouter);
 app.use('/api/trends', trendsRouter);
 app.use('/api/ask', askRouter);
 app.use('/api/process-resource', processResourceRouter);
+app.use('/api/history', historyRouter);
 
 // ── Health check ────────────────────────────────────────────
 app.get('/api/health', (_req, res) => {

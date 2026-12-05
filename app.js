@@ -3,6 +3,7 @@
    ========================================================= */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- data — populated from API ---------- */
 const RESOURCES = []; // filled by loadResources() on boot
@@ -117,7 +118,7 @@ function card(r, { rec = false } = {}){
   if (r.status === 'failed') return failedCard(r, idx);
   const hue = hueFor(r.topics, r.type);
   const hueL = hueLightFor(r.topics, r.type);
-  const cls = ['res-card', `rc-${r.type}`, rec ? 'res-card--rec' : ''].filter(Boolean).join(' ');
+  const cls = ['res-card', `rc-${r.type}`, rec ? 'res-card--rec' : '', r.completed_at ? 'res-card--done' : ''].filter(Boolean).join(' ');
   const topic = (r.topics && r.topics[0]) || '';
   const recommendationReason = r.why || r.reason_detail ||
     (topic ? `It connects to your learning around ${topic}.` : 'It fits the learning direction you are building.');
@@ -138,16 +139,19 @@ function card(r, { rec = false } = {}){
     : `<div class="rc-media rc-media--pattern" data-pat="${idx % 3}" aria-hidden="true"></div>`;
 
   return `
-    <article class="${cls}" data-card="${idx}" data-type="${r.type}" data-topics="${(r.topics || []).join('|')}"
+    <article class="${cls}" data-card="${idx}" data-type="${r.type}" data-topics="${esc((r.topics || []).join('|'))}"
+             data-note="${esc((r.note || '').slice(0, 2000))}"
              role="button" tabindex="0" style="--h:${hue};--hl:${hueL}">
       ${media}
       <div class="rc-body">
-        <p class="rc-src">${r.by || ''}</p>
-        <h3 class="rc-title">${r.title}</h3>
+        <p class="rc-src">${esc(r.by || '')}</p>
+        <h3 class="rc-title">${esc(r.title)}</h3>
         ${rec ? `<p class="rc-why"><span class="rc-why-tag">AI match</span><strong>What:</strong> ${recommendationWhat}. <strong>Why:</strong> ${recommendationReason}</p>` : ''}
         <div class="rc-foot">
           ${topic ? `<span class="rc-chip">${topic}</span>` : ''}
           <span class="rc-chip rc-chip--type">${TYPE_LABEL[r.type]}</span>
+          ${r.completed_at ? '<span class="rc-chip rc-chip--done" title="Done">✓ Done</span>' : ''}
+          ${r.note ? '<span class="rc-chip rc-chip--note" title="Has your notes">✎ Note</span>' : ''}
           <button class="rc-ask" data-ask-card="${idx}" aria-label="Ask AI about this">Ask AI</button>
         </div>
       </div>
@@ -194,8 +198,13 @@ function apiToCard(r) {
     url: r.url || '',
     thumbnail: r.thumbnail || '',
     summary: r.summary || r.ai_summary || r.description || '',
-    covers: Array.isArray(r.ai_key_takeaways) ? r.ai_key_takeaways : [],
+    covers: Array.isArray(r.covers) ? r.covers : (Array.isArray(r.ai_key_takeaways) ? r.ai_key_takeaways : []),
     status: r.status,
+    progress: pct,
+    note: r.note || '',
+    completed_at: r.completed_at || null,
+    last_opened_at: r.last_opened_at || null,
+    time_spent_seconds: r.time_spent_seconds || 0,
   };
 }
 
@@ -208,9 +217,22 @@ async function loadResources() {
     RESOURCES.length = 0;
     const cards = data.map(apiToCard);
     RESOURCES.push(...cards);
-    grid.innerHTML = cards.length
-      ? cards.map((r) => card(r)).join('')
-      : '';
+    // Saved → In progress → Done. Done items live in History, not the active queue.
+    const active = cards.filter(r => !r.completed_at);
+    const inProgress = active
+      .filter(r => r.status === 'ready' && (r.last_opened_at || r.time_spent_seconds > 0))
+      .sort((a, b) => String(b.last_opened_at || '').localeCompare(String(a.last_opened_at || '')))
+      .slice(0, 3);
+    const inProgressIds = new Set(inProgress.map(r => r._id));
+    const toLearn = active.filter(r => !inProgressIds.has(r._id));
+    $('#continueGrid').innerHTML = inProgress.map((r) => card(r)).join('');
+    $('#continueBlock').hidden = inProgress.length === 0;
+    $('#toLearnHeading').hidden = inProgress.length === 0 || toLearn.length === 0;
+    grid.innerHTML = toLearn.map((r) => card(r)).join('');
+    const doneCount = cards.length - active.length;
+    const doneNote = $('#libraryDoneNote');
+    doneNote.hidden = doneCount === 0;
+    doneNote.innerHTML = doneCount ? `${doneCount} finished ${doneCount === 1 ? 'item is' : 'items are'} in <a href="#history">History</a>.` : '';
     if (cards.length === 0) {
       const emptyEl = $('#emptyNote');
       if (emptyEl) { emptyEl.textContent = 'Your library is empty — paste a link above to add your first resource.'; emptyEl.hidden = false; }
@@ -277,6 +299,7 @@ function recommendationThumbnail(r) {
 let _allRecs = [];
 let _allTrends = [];
 let _discoverTypeFilter = 'all';
+let _recsStale = false; // set when consumption changes; Discover refetches on next visit
 
 async function loadDiscover() {
   // Show skeleton while loading
@@ -477,6 +500,14 @@ function renderDetailDialog(obj) {
   const deleteBtn = $('#detailDelete');
   deleteBtn.hidden = !obj._id;
 
+  // Notes + done toggle exist only for library items
+  _noteDirty = false;
+  clearTimeout(_noteTimer);
+  $('#detailNoteBlock').hidden = !obj._id;
+  $('#detailNote').value = obj.note || '';
+  $('#detailNoteStatus').textContent = obj.note_updated_at ? `Saved ${new Date(obj.note_updated_at).toLocaleDateString()}` : '';
+  renderDoneButton(obj);
+
   // Clear related (will be filled after API call)
   $('#detailRelatedWrap').hidden = true;
   $('#detailRelatedList').innerHTML = '';
@@ -503,6 +534,16 @@ async function openDetail(obj) {
   // Fetch full detail for related resources and fresher data
   try {
     const { data } = await apiFetch(`/api/resources/${obj._id}`);
+
+    if (_currentDetailResource !== obj) return;
+    obj.note = data.note || '';
+    obj.note_updated_at = data.note_updated_at || null;
+    obj.completed_at = data.completed_at || null;
+    if (!_noteDirty) {
+      $('#detailNote').value = obj.note;
+      $('#detailNoteStatus').textContent = obj.note_updated_at ? `Saved ${new Date(obj.note_updated_at).toLocaleDateString()}` : '';
+    }
+    renderDoneButton(obj);
 
     // Update summary — prefer ai_summary, fall back to description
     const freshSummary = data.summary || data.ai_summary || data.description || '';
@@ -575,7 +616,7 @@ document.addEventListener('click', async (e) => {
   if (askCard) {
     e.stopPropagation();
     const obj = CARD_INDEX[+askCard.dataset.askCard];
-    if (obj) openAsk(null, { title: obj.title, type: obj.type, by: obj.by, summary: obj.summary || '', url: obj.url });
+    if (obj) openAsk(null, askContextFor(obj));
     return;
   }
   const c = e.target.closest('[data-card]');
@@ -602,15 +643,189 @@ $('#detailDelete')?.addEventListener('click', async () => {
   }
 });
 
+/* ---------- Notes (one per resource, autosaved) ---------- */
+let _noteTimer = null;
+let _noteDirty = false;
+async function saveNote(obj = _currentDetailResource) {
+  if (!obj?._id || !_noteDirty) return;
+  clearTimeout(_noteTimer);
+  _noteDirty = false;
+  const value = $('#detailNote').value;
+  const status = $('#detailNoteStatus');
+  status.textContent = 'Saving…';
+  try {
+    const { data } = await apiFetch(`/api/resources/${obj._id}/note`, { method: 'PUT', body: JSON.stringify({ note: value }) });
+    obj.note = data.note;
+    obj.note_updated_at = data.note_updated_at;
+    const listed = RESOURCES.find(r => r._id === obj._id);
+    if (listed) listed.note = data.note;
+    if (_currentDetailResource === obj) status.textContent = data.note ? 'Saved' : 'Note cleared';
+  } catch (err) {
+    _noteDirty = true;
+    if (_currentDetailResource === obj) status.textContent = 'Could not save — will retry when you close';
+  }
+}
+$('#detailNote')?.addEventListener('input', () => {
+  _noteDirty = true;
+  $('#detailNoteStatus').textContent = 'Editing…';
+  clearTimeout(_noteTimer);
+  _noteTimer = setTimeout(() => saveNote(), 800);
+});
+$('#detailNote')?.addEventListener('blur', () => saveNote());
+
+/* ---------- Done / consumed ---------- */
+function renderDoneButton(obj) {
+  const btn = $('#detailDoneBtn');
+  if (!btn) return;
+  btn.hidden = !obj?._id || obj.status === 'processing' || obj.status === 'failed';
+  const done = Boolean(obj?.completed_at);
+  btn.textContent = done ? '✓ Done — mark as not done' : 'Mark as done';
+  btn.setAttribute('aria-pressed', String(done));
+  btn.classList.toggle('is-done', done);
+}
+
+async function setConsumed(obj, done, { quiet = false } = {}) {
+  if (!obj?._id) return;
+  try {
+    const { data } = await apiFetch(`/api/resources/${obj._id}/complete`, { method: done ? 'POST' : 'DELETE' });
+    obj.completed_at = data.completed_at || null;
+    if (_currentDetailResource === obj) renderDoneButton(obj);
+    if (!quiet) toast(done ? 'Moved to History' : 'Back in your Learning queue');
+    loadResources();
+    if (_historyLoaded) loadHistory({ reset: true });
+    _recsStale = true;
+  } catch (err) {
+    toast('Could not update — try again');
+  }
+}
+$('#detailDoneBtn')?.addEventListener('click', () => {
+  const obj = _currentDetailResource;
+  if (obj) setConsumed(obj, !obj.completed_at);
+});
+
+/* Content opens in another tab, so ask on return whether it was finished. */
+const RETURN_PROMPT_SECS = 180;
+let _externalOpen = null;
+function trackExternalOpen(obj) {
+  if (obj?._id && !obj.completed_at) _externalOpen = { obj, at: Date.now() };
+}
+$('#detailOpen')?.addEventListener('click', () => trackExternalOpen(_currentDetailResource));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !_externalOpen) return;
+  const { obj, at } = _externalOpen;
+  _externalOpen = null;
+  const away = Math.floor((Date.now() - at) / 1000);
+  if (away < RETURN_PROMPT_SECS) return;
+  apiFetch('/api/activity', {
+    method: 'POST',
+    body: JSON.stringify({ resource_id: obj._id, event_type: 'progressed', duration_seconds: Math.min(away, 3 * 3600) }),
+  }).catch(() => {});
+  if (!obj.completed_at) {
+    toastAction(`Finished “${obj.title.length > 48 ? obj.title.slice(0, 48) + '…' : obj.title}”?`, 'Mark done', () => setConsumed(obj, true));
+  }
+});
+
+/* ---------- History (consumed items, grouped by day) ---------- */
+let _historyLoaded = false;
+let _historyType = 'all';
+let _historyNext = null;
+let _historyItems = [];
+let _historySearchT = null;
+
+function historyGroupLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return 'This week';
+  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+function fmtSpent(s) {
+  if (!s) return '';
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min spent` : `${Math.floor(m / 60)}h ${m % 60}m spent`;
+}
+
+function renderHistory() {
+  const list = $('#historyList');
+  $('#historyEmpty').hidden = _historyItems.length > 0;
+  $('#historyMore').hidden = !_historyNext;
+  let lastGroup = null;
+  list.innerHTML = _historyItems.map((r, i) => {
+    const c = r._card;
+    const group = historyGroupLabel(r.completed_at);
+    const head = group !== lastGroup ? `<h2 class="history-group">${esc(group)}</h2>` : '';
+    lastGroup = group;
+    const when = new Date(r.completed_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const meta = [TYPE_LABEL[c.type] || 'Resource', c.by, `Done ${when}`, fmtSpent(r.time_spent_seconds)].filter(Boolean).map(esc).join(' · ');
+    return `${head}
+      <article class="history-item">
+        <button class="history-main" data-history-open="${i}">
+          ${c.thumbnail ? `<span class="history-thumb" style="background-image:url('${esc(c.thumbnail)}')" aria-hidden="true"></span>` : `<span class="history-thumb history-thumb--empty" aria-hidden="true">${c.type === 'youtube' ? '▶' : '¶'}</span>`}
+          <span class="history-text">
+            <span class="history-title">${esc(c.title)}</span>
+            <span class="history-meta">${meta}</span>
+            ${r.note ? `<span class="history-note">✎ ${esc(r.note.slice(0, 180))}${r.note.length > 180 ? '…' : ''}</span>` : ''}
+          </span>
+        </button>
+        <div class="history-actions">
+          ${c.url ? `<a class="history-act" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Revisit</a>` : ''}
+          <button class="history-act" data-history-ask="${i}">Ask AI</button>
+          <button class="history-act" data-history-undo="${i}">Mark not done</button>
+        </div>
+      </article>`;
+  }).join('');
+}
+
+async function loadHistory({ reset = false } = {}) {
+  _historyLoaded = true;
+  const params = new URLSearchParams();
+  if (_historyType !== 'all') params.set('type', _historyType);
+  const q = $('#historySearch').value.trim();
+  if (q) params.set('q', q);
+  if (!reset && _historyNext) params.set('before', _historyNext);
+  try {
+    const { data, next_before } = await apiFetch(`/api/history?${params}`);
+    const items = data.map(r => ({ ...r, _card: { ...apiToCard({ ...r, status: 'ready' }), completed_at: r.completed_at } }));
+    _historyItems = reset ? items : [..._historyItems, ...items];
+    _historyNext = next_before;
+    renderHistory();
+  } catch (err) {
+    $('#historyList').innerHTML = '<p class="empty-note">Could not load history — try again.</p>';
+  }
+}
+
+$('#historySearch')?.addEventListener('input', () => {
+  clearTimeout(_historySearchT);
+  _historySearchT = setTimeout(() => loadHistory({ reset: true }), 250);
+});
+$$('[data-history-type]').forEach(chip => chip.addEventListener('click', () => {
+  $$('[data-history-type]').forEach(c => { c.classList.toggle('on', c === chip); c.setAttribute('aria-pressed', String(c === chip)); });
+  _historyType = chip.dataset.historyType;
+  loadHistory({ reset: true });
+}));
+$('#historyMore')?.addEventListener('click', () => loadHistory());
+$('#historyList')?.addEventListener('click', (e) => {
+  const open = e.target.closest('[data-history-open]');
+  if (open) { openDetail(_historyItems[+open.dataset.historyOpen]._card); return; }
+  const ask = e.target.closest('[data-history-ask]');
+  if (ask) { openAsk(null, askContextFor(_historyItems[+ask.dataset.historyAsk]._card)); return; }
+  const undo = e.target.closest('[data-history-undo]');
+  if (undo) setConsumed(_historyItems[+undo.dataset.historyUndo]._card, false);
+});
+
 /* ---------- filtering ---------- */
 let fType = 'all', fTopic = 'all';
 function applyFilters(){
   const q = $('#search').value.trim().toLowerCase();
   let shown = 0;
-  $$('.res-card', grid).forEach((c) => {
+  $$('.res-card', $('[data-panel="learning"]')).forEach((c) => {
     const okType = fType === 'all' || c.dataset.type === fType;
     const okTopic = fTopic === 'all' || c.dataset.topics.split('|').includes(fTopic);
-    const okText = !q || c.textContent.toLowerCase().includes(q);
+    const okText = !q || c.textContent.toLowerCase().includes(q) || (c.dataset.note || '').toLowerCase().includes(q);
     const on = okType && okTopic && okText;
     c.hidden = !on;
     if (on) shown++;
@@ -631,7 +846,7 @@ $$('[data-filter-set] .chip').forEach((chip) => chip.addEventListener('click', (
 }));
 
 /* ---------- view routing ---------- */
-const VIEWS = ['learning', 'discover', 'goals', 'goal'];
+const VIEWS = ['learning', 'discover', 'history', 'goals', 'goal'];
 let _discoverLoaded = false;
 let _goalsLoaded = false;
 function setView(name){
@@ -648,14 +863,16 @@ function setView(name){
     a.classList.toggle('active', active);
     if (active) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
   });
-  const titles = { learning: 'Learning — Learning Engine', discover: 'Discover — Learning Engine', goal: 'Goal — Learning Engine' };
+  const titles = { learning: 'Learning — Learning Engine', discover: 'Discover — Learning Engine', history: 'History — Learning Engine', goal: 'Goal — Learning Engine' };
   document.title = titles[name] || 'Learning Engine';
   if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
   window.scrollTo({ top: 0 });
   if (!document.querySelector('dialog[open]')) $('#main').focus({ preventScroll: true });
+  if (name === 'history') loadHistory({ reset: true });
   // Lazy-load Discover on first visit
-  if (name === 'discover' && !_discoverLoaded) {
+  if (name === 'discover' && (!_discoverLoaded || _recsStale)) {
     _discoverLoaded = true;
+    _recsStale = false;
     loadDiscover();
   }
 }
@@ -879,6 +1096,26 @@ $('#settingsSignout')?.addEventListener('click', () => {
 
 /* ---------- toast ---------- */
 let toastT;
+function toastAction(msg, label, onAction) {
+  let n = $('.toast-action');
+  if (!n) {
+    n = document.createElement('div');
+    n.className = 'toast-action';
+    n.setAttribute('role', 'status');
+    n.setAttribute('aria-live', 'polite');
+    document.body.append(n);
+  }
+  n.innerHTML = `<span></span><button type="button" class="toast-action-btn"></button><button type="button" class="toast-action-close" aria-label="Dismiss">×</button>`;
+  n.querySelector('span').textContent = msg;
+  const btn = n.querySelector('.toast-action-btn');
+  btn.textContent = label;
+  const hide = () => n.classList.remove('show');
+  btn.addEventListener('click', () => { hide(); onAction(); });
+  n.querySelector('.toast-action-close').addEventListener('click', hide);
+  n.classList.add('show');
+  clearTimeout(n._t); n._t = setTimeout(hide, 15000);
+}
+
 function toast(msg){
   let n = $('.toast');
   if (!n) { n = document.createElement('div'); n.className = 'toast'; n.setAttribute('role', 'status'); n.setAttribute('aria-live', 'polite'); n.setAttribute('aria-atomic', 'true'); document.body.append(n); }
@@ -1017,10 +1254,23 @@ function _setPanelOpen(open) {
 }
 _setPanelOpen(false);
 
+/** The resource context Ask AI needs: the id lets the server load the full text, note and transcript. */
+function askContextFor(obj) {
+  return {
+    id: obj._id || null,
+    title: obj.title,
+    type: obj.type,
+    by: obj.by,
+    summary: obj.summary || obj.ai_summary || '',
+    url: obj.url,
+  };
+}
+
 function openAsk(q, resource) {
   _setPanelOpen(true);
   if (resource) {
-    let conv = _conversations.find(c => c.resource?.title === resource.title);
+    let conv = _conversations.find(c => (resource.id && c.resource?.id === resource.id) || c.resource?.title === resource.title);
+    if (conv && resource.id && !conv.resource?.id) _updateConv(conv.id, { resource });
     if (!conv) conv = _createConv(resource);
     _openConv(conv.id);
     if (q) askSend(q);
@@ -1152,13 +1402,7 @@ $('#detailAskBtn')?.addEventListener('click', () => {
   const obj = _currentDetailResource;
   if (!obj) return;
   detailDialog.close();
-  openAsk(null, {
-    title: obj.title,
-    type: obj.type,
-    by: obj.by,
-    summary: obj.summary || obj.ai_summary || '',
-    url: obj.url,
-  });
+  openAsk(null, askContextFor(obj));
 });
 
 // Initialize conv list on boot
@@ -1646,6 +1890,7 @@ $$('dialog.sheet').forEach((d) => d.addEventListener('click', (e) => { if (e.tar
 
 // Flush session timer when the detail dialog closes, then refresh analytics
 detailDialog.addEventListener('close', () => {
+  saveNote();
   flushSessionTime().then(() => loadAnalytics());
 });
 
