@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_activity_user_time
 
 -- ── Resource chunks: full-text passages for Ask AI ──────────
 CREATE TABLE IF NOT EXISTS resource_chunks (
-  id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id       UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   resource_id   UUID NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
   chunk_index   INTEGER NOT NULL,
@@ -51,10 +51,11 @@ CREATE INDEX IF NOT EXISTS idx_resource_chunks_user ON resource_chunks(user_id, 
 ALTER TABLE resource_chunks ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "resource_chunks_self" ON resource_chunks;
 CREATE POLICY "resource_chunks_self" ON resource_chunks
-  FOR ALL USING (auth.uid() = user_id);
+  FOR ALL USING ((select auth.uid()) = user_id);
 
--- Ranked passage search. websearch_to_tsquery never throws on user input.
--- Falls back to an OR query so long natural-language questions still match.
+-- Ranked passage search. Builds an OR query from the question's lexemes so
+-- long natural-language questions still match and user input can't break the
+-- tsquery syntax. Runs as the caller, so RLS on resource_chunks still applies.
 CREATE OR REPLACE FUNCTION search_resource_chunks(
   p_user_id     UUID,
   p_query       TEXT,
@@ -70,7 +71,9 @@ RETURNS TABLE (
   start_seconds INTEGER,
   content       TEXT,
   rank          REAL
-) LANGUAGE sql STABLE AS $$
+) LANGUAGE sql STABLE
+SET search_path = public
+AS $$
   WITH q AS (
     -- Lexemes are already stemmed by the english config, so rebuild the query
     -- with 'simple' (no second stemming) and quote each term.
@@ -94,7 +97,7 @@ $$;
 
 -- ── Profile seeds: taste-profile samples (not library items) ─
 CREATE TABLE IF NOT EXISTS profile_seeds (
-  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id           UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   kind              TEXT NOT NULL CHECK (kind IN ('blog','video','trend_source','trend_keyword')),
   url               TEXT,
@@ -111,4 +114,8 @@ CREATE INDEX IF NOT EXISTS idx_profile_seeds_user ON profile_seeds(user_id, crea
 ALTER TABLE profile_seeds ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "profile_seeds_self" ON profile_seeds;
 CREATE POLICY "profile_seeds_self" ON profile_seeds
-  FOR ALL USING (auth.uid() = user_id);
+  FOR ALL USING ((select auth.uid()) = user_id);
+
+-- ── Server access (Express uses the service_role key) ───────
+GRANT ALL ON TABLE resource_chunks, profile_seeds TO service_role;
+GRANT EXECUTE ON FUNCTION search_resource_chunks(UUID, TEXT, UUID, INT) TO service_role;
