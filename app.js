@@ -299,7 +299,8 @@ function recommendationThumbnail(r) {
 let _allRecs = [];
 let _allTrends = [];
 let _discoverTypeFilter = 'all';
-let _recsStale = false; // set when consumption changes; Discover refetches on next visit
+let _recsStale = false;
+let _userTrends = []; // set when consumption changes; Discover refetches on next visit
 
 async function loadDiscover() {
   // Show skeleton while loading
@@ -308,12 +309,14 @@ async function loadDiscover() {
     aiGrid.insertAdjacentHTML('beforebegin', '<div class="discover-skeleton" id="discoverSkeleton"><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div></div>');
   }
   try {
-    const [{ data: recs }, { data: trends }] = await Promise.all([
+    const [{ data: recs }, { data: trends }, seeds] = await Promise.all([
       apiFetch('/api/recommendations'),
       apiFetch('/api/trends'),
+      apiFetch('/api/profile/seeds').then(r => r.data).catch(() => []),
     ]);
     _allRecs = recs || [];
     _allTrends = trends || [];
+    _userTrends = (seeds || []).filter(sd => sd.kind === 'trend_keyword').map(sd => sd.label);
     $('#discoverSkeleton')?.remove();
     renderDiscover();
     if (_goalsLoaded) renderGoals(); // refresh goal cards with rec counts
@@ -351,7 +354,7 @@ function renderDiscover() {
     } else if (topTopics.length > 0) {
       summaryText = `You've been building depth in ${topTopics.slice(0,2).join(' and ')}. These extend that thinking into areas you haven't covered yet.`;
     } else {
-      summaryText = "Picked from a curated pool and scored against your interests, gaps, and what's trending in your field.";
+      summaryText = 'Ranked by what you finish, take notes on and ask about — and tuned by your personalization.';
     }
     aiSummary.textContent = summaryText;
     aiGrid.innerHTML = top6.map(r => card(r, { rec: true })).join('');
@@ -367,7 +370,9 @@ function renderDiscover() {
   const emergingLede = $('#emergingLede');
   const emerging = _allRecs.slice(6, 9).map(recToCard);
   if (emerging.length > 0 && emergingBlock && emergingGrid) {
-    if (emergingLede && _allTrends[0]) {
+    if (emergingLede && _userTrends.length) {
+      emergingLede.textContent = `Following ${_userTrends.slice(0, 2).join(' and ')} — trends you asked to keep up with.`;
+    } else if (emergingLede && _allTrends[0]) {
       emergingLede.textContent = `${_allTrends[0].topic} and ${_allTrends[1]?.topic || 'related areas'} are gaining weight in AI product circles — and both connect to what you already save.`;
     }
     emergingGrid.innerHTML = emerging.map(r => card(r, { rec: true })).join('');
@@ -499,6 +504,11 @@ function renderDetailDialog(obj) {
   // Delete button
   const deleteBtn = $('#detailDelete');
   deleteBtn.hidden = !obj._id;
+
+  // Recommendation-only actions
+  const isRec = Boolean(obj._recId);
+  $('#detailRecActions').hidden = !isRec;
+  $('#detailRecSave').hidden = !isRec || !obj.url || /google\.com\/search|youtube\.com\/results/.test(obj.url);
 
   // Notes + done toggle exist only for library items
   _noteDirty = false;
@@ -709,7 +719,42 @@ let _externalOpen = null;
 function trackExternalOpen(obj) {
   if (obj?._id && !obj.completed_at) _externalOpen = { obj, at: Date.now() };
 }
-$('#detailOpen')?.addEventListener('click', () => trackExternalOpen(_currentDetailResource));
+$('#detailOpen')?.addEventListener('click', () => {
+  const obj = _currentDetailResource;
+  trackExternalOpen(obj);
+  if (obj?._recId) {
+    apiFetch('/api/activity', {
+      method: 'POST',
+      body: JSON.stringify({ event_type: 'rec_opened', metadata: { title: obj.title, topics: obj.topics || [], recommendation_id: obj._recId } }),
+    }).catch(() => {});
+  }
+});
+
+$('#detailRecDismiss')?.addEventListener('click', async () => {
+  const obj = _currentDetailResource;
+  if (!obj?._recId) return;
+  try {
+    await apiFetch(`/api/recommendations/${obj._recId}/dismiss`, { method: 'POST' });
+    _allRecs = _allRecs.filter(r => r.id !== obj._recId);
+    detailDialog.close();
+    renderDiscover();
+    toast('Got it — you’ll see less like this');
+  } catch { toast('Could not update — try again'); }
+});
+
+$('#detailRecSave')?.addEventListener('click', async () => {
+  const obj = _currentDetailResource;
+  if (!obj?.url) return;
+  const btn = $('#detailRecSave');
+  btn.disabled = true;
+  try {
+    const { duplicate } = await apiFetch('/api/resources', { method: 'POST', body: JSON.stringify({ url: obj.url }) });
+    toast(duplicate ? 'Already in your library' : 'Saved — summarizing it now');
+    loadResources();
+  } catch (err) {
+    toast('Could not save: ' + err.message);
+  } finally { btn.disabled = false; }
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !_externalOpen) return;
   const { obj, at } = _externalOpen;

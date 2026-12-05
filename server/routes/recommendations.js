@@ -5,6 +5,21 @@ import { generateWeeklyRecommendations } from '../services/limited-ai.js';
 
 const router = Router();
 
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+const CONSUMPTION_TRIGGER = 2;
+
+/** Finishing things, writing notes or asking about content since the last batch means it's stale. */
+async function consumptionSince(userId, sinceIso) {
+  if (!sinceIso) return 0;
+  const { count } = await supabase.from('activity_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .in('event_type', ['completed', 'note_added', 'asked_ai'])
+    .gt('created_at', sinceIso);
+  return count ?? 0;
+}
+
 function mapRec(r) {
   return {
     id: r.id,
@@ -46,14 +61,18 @@ router.get('/', async (req, res, next) => {
     const { data: recs, error } = await query;
     if (error) throw createError(error.message, 500);
 
-    const newest = recs?.[0]?.generated_at ? new Date(recs[0].generated_at).getTime() : 0;
-    const weeklyRefreshDue = Date.now() - newest >= 7 * 24 * 60 * 60 * 1000;
+    const newestIso = recs?.reduce((m, r) => (r.generated_at > m ? r.generated_at : m), '') || null;
+    const newest = newestIso ? new Date(newestIso).getTime() : 0;
+    const weeklyRefreshDue = Date.now() - newest >= WEEK;
+    // Refresh early (at most daily) once the user has consumed enough new things.
+    const consumptionDue = !weeklyRefreshDue && Date.now() - newest >= DAY
+      && (await consumptionSince(userId, newestIso)) >= CONSUMPTION_TRIGGER;
     // Older goal records were topic-only. Regenerate them once as concrete
     // resource suggestions so the goal page can show a type, destination and cover.
     const needsResourceUpgrade = Boolean(goal_id && recs?.some(rec => !rec.url));
 
     // Generate at most once per week; all page loads reuse the stored set.
-    if (!recs?.length || weeklyRefreshDue || needsResourceUpgrade) {
+    if (!recs?.length || weeklyRefreshDue || consumptionDue || needsResourceUpgrade) {
       try {
         await generateWeeklyRecommendations(userId, goal_id || null);
       } catch (genErr) {
@@ -73,15 +92,17 @@ router.get('/', async (req, res, next) => {
 router.post('/refresh', async (req, res, next) => {
   try {
     const userId = await getUserId(req);
-    const { goal_id } = req.body ?? {};
+    const { goal_id, force } = req.body ?? {};
     let existingQuery = supabase.from('recommendations').select('*')
       .eq('user_id', userId).eq('status', 'active')
       .order('generated_at', { ascending: false }).limit(12);
     existingQuery = goal_id ? existingQuery.eq('goal_id', goal_id) : existingQuery.is('goal_id', null);
     const { data: existing } = await existingQuery;
     const newest = existing?.[0]?.generated_at ? new Date(existing[0].generated_at).getTime() : 0;
-    if (existing?.length && Date.now() - newest < 7 * 24 * 60 * 60 * 1000) {
-      return res.json({ data: existing.map(mapRec), next_refresh_at: new Date(newest + 7 * 24 * 60 * 60 * 1000).toISOString() });
+    // `force` (after saving personalization) skips the weekly gate but not a 1-minute debounce.
+    const minGap = force ? 60 * 1000 : WEEK;
+    if (existing?.length && Date.now() - newest < minGap) {
+      return res.json({ data: existing.map(mapRec), next_refresh_at: new Date(newest + WEEK).toISOString() });
     }
     try {
       await generateWeeklyRecommendations(userId, goal_id || null);
@@ -89,13 +110,15 @@ router.post('/refresh', async (req, res, next) => {
       throw createError(`Refresh failed: ${fnErr.message}`, 500);
     }
 
-    const { data: recs } = await supabase
+    let freshQuery = supabase
       .from('recommendations')
       .select('*')
       .eq('user_id', userId)
       .eq('status', 'active')
       .order('score', { ascending: false })
       .limit(12);
+    freshQuery = goal_id ? freshQuery.eq('goal_id', goal_id) : freshQuery.is('goal_id', null);
+    const { data: recs } = await freshQuery;
 
     res.json({ data: (recs ?? []).map(mapRec) });
   } catch (err) { next(err); }
@@ -113,6 +136,12 @@ router.post('/:id/dismiss', async (req, res, next) => {
       .select().single();
 
     if (error || !data) throw createError('Recommendation not found', 404);
+    // An explicit "not for me" counts against these topics in the interest profile.
+    await supabase.from('activity_events').insert({
+      user_id: userId,
+      event_type: 'rec_dismissed',
+      metadata: { title: data.title, topics: data.topics ?? [] },
+    });
     res.json({ data: { id: data.id, dismissed: true } });
   } catch (err) { next(err); }
 });

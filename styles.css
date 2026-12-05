@@ -1509,3 +1509,7 @@ body.dark .rc-ask:hover{color:#c8f1ff}
   .pz-review dd{margin-bottom:var(--s2)}
   .pz-seed-kind{min-width:0}
 }
+.detail-rec-actions{display:grid;gap:var(--s2);margin:var(--s2) 0 var(--s4)}
+.detail-rec-save{min-height:42px;border:1px solid var(--accent);border-radius:var(--r-sm);background:var(--accent-weak);
+  color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+.detail-rec-save:disabled{opacity:.6;cursor:wait}

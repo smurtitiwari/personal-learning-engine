@@ -14,6 +14,9 @@ CREATE INDEX IF NOT EXISTS idx_resources_completed
   ON resources(user_id, completed_at DESC)
   WHERE completed_at IS NOT NULL AND deleted_at IS NULL;
 
+-- ── Recommendations: cover image for resolved links ─────────
+ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS thumbnail_url TEXT;
+
 -- ── Personalization questionnaire ───────────────────────────
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS learning_questionnaire JSONB NOT NULL DEFAULT '{}';
 
